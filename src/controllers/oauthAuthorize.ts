@@ -27,7 +27,7 @@ const bodyOf = (req: express.Request): Record<string, unknown> =>
 export const getOauthClient = (req: express.Request, res: express.Response) => {
     const client = findClient(req.params.clientId);
 
-    if (!client?.redirectUris.length) {
+    if (!client) {
         return res.status(404).json({ error: Responses.OAuth.clientNotFound });
     }
 

@@ -120,12 +120,16 @@ describeWithOauthClients("OAuth authorization code flow", (): void => {
             });
         });
 
-        it("should answer 404 for a client without redirect URIs", async (): Promise<void> => {
+        it("should answer a client without redirect URIs", async (): Promise<void> => {
             const response: supertest.Response = await request(TestData.apiURL)
                 .get("/oauth/clients/ci-other")
-                .expect(404);
+                .expect(200);
 
-            expect(response.body).toEqual({ error: Responses.OAuth.clientNotFound });
+            expect(response.body).toEqual({
+                id: "ci-other",
+                name: "ci-other",
+                scopes: ["ci-other:other"]
+            });
         });
 
         it("should answer 404 for an unknown client", async (): Promise<void> => {
@@ -165,7 +169,8 @@ describeWithOauthClients("OAuth authorization code flow", (): void => {
                 { redirect_uri: `${redirectUri}/` },
                 "invalid_redirect_uri"
             ],
-            ["no redirect URI", { redirect_uri: undefined }, "invalid_redirect_uri"]
+            ["no redirect URI", { redirect_uri: undefined }, "invalid_redirect_uri"],
+            ["a client without redirect URIs", { client_id: "ci-other" }, "invalid_redirect_uri"]
         ])(
             "should send %s to the site's page, never to the client",
             async (_, overrides: Record<string, unknown>, error: string): Promise<void> => {
@@ -257,6 +262,11 @@ describeWithOauthClients("OAuth authorization code flow", (): void => {
             [
                 "a redirect URI not on the list",
                 { redirect_uri: "https://evil.test/cb" },
+                Responses.OAuth.redirectUriNotAllowed
+            ],
+            [
+                "a client without redirect URIs",
+                { client_id: "ci-other" },
                 Responses.OAuth.redirectUriNotAllowed
             ],
             ["no approve", { approve: undefined }, Responses.OAuth.invalidAuthorizeRequest],
