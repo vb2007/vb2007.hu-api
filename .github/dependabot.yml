@@ -1,0 +1,29 @@
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: weekly
+    target-branch: dev
+    assignees:
+      - vb2007
+    labels:
+      - dependencies
+    commit-message:
+      prefix: chore
+    ignore:
+      - dependency-name: node
+        update-types:
+          - version-update:semver-major
+
+  - package-ecosystem: docker-compose
+    directory: "/"
+    schedule:
+      interval: weekly
+    target-branch: dev
+    assignees:
+      - vb2007
+    labels:
+      - dependencies
+    commit-message:
+      prefix: chore

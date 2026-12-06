@@ -366,7 +366,7 @@ Needs a client's credentials, never a session or API key. Rejected credentials c
             tags: ["OAuth"],
             summary: "Get a client",
             description:
-                "Answers a registered client's id, display name and app scopes, for the site's authorize page to show which app asks to sign in and for the API key form to offer the app's scopes. Only clients with redirect URIs (ones users can sign in to) are answered. Public.",
+                "Answers a registered client's id, display name and app scopes, for the site's authorize page to show which app asks to sign in and for the API key form to offer the app's scopes. Public.",
             security: [],
             parameters: [
                 {
@@ -400,10 +400,7 @@ Needs a client's credentials, never a session or API key. Rejected credentials c
                         }
                     }
                 },
-                "404": errorResponse(
-                    "No client has this id, or it has no redirect URIs (a server-to-server client).",
-                    Responses.OAuth.clientNotFound
-                ),
+                "404": errorResponse("No client has this id.", Responses.OAuth.clientNotFound),
                 "500": serverError
             }
         }
