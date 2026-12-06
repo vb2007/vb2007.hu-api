@@ -1,6 +1,6 @@
 # Admin endpoints
 
-Superuser-only endpoints for managing users, their upload quotas, suspensions, MFA and API keys, every upload, short link and paste on the site, and pending registrations, for the site's totals and the day's mail budget, and for clearing rate-limit lockouts. The superuser is the account whose e-mail matches `SUPERUSER_EMAIL` (see [dotenv-setup](./dotenv-setup.md)), logged in with the `__Host-VB-AUTH` cookie. The superuser's [API keys](./api-keys.md#scopes) with `admin:read` or `admin:write` work on every route but `DELETE /admin/rate-limits`, which needs the session, and can't [log out](#post-adminusersidlogout) the superuser's own account.
+Superuser-only endpoints for managing users, their upload quotas and file size limits, suspensions, MFA and API keys, every upload, short link and paste on the site, and pending registrations, for the site's totals and the day's mail budget, and for clearing rate-limit lockouts. The superuser is the account whose e-mail matches `SUPERUSER_EMAIL` (see [dotenv-setup](./dotenv-setup.md)), logged in with the `__Host-VB-AUTH` cookie. The superuser's [API keys](./api-keys.md#scopes) with `admin:read` or `admin:write` work on every route but `DELETE /admin/rate-limits`, which needs the session, and can't [log out](#post-adminusersidlogout) the superuser's own account.
 
 | Route | What it does |
 | --- | --- |
@@ -8,6 +8,7 @@ Superuser-only endpoints for managing users, their upload quotas, suspensions, M
 | `GET /admin/users/:id` | Shows one user's details and how much content they own |
 | `PATCH /admin/users/:id` | Renames a user |
 | `PATCH /admin/users/:id/upload-quota` | Sets or resets a user's upload quota |
+| `PATCH /admin/users/:id/upload-max-file-size` | Sets or resets a user's upload file size limit |
 | `PATCH /admin/users/:id/suspension` | Suspends a user or lifts their suspension |
 | `GET /admin/users/:id/uploads` | Lists a user's uploads, private ones included |
 | `GET /admin/uploads` | Lists every upload site-wide, private ones included, with its owner |
@@ -44,13 +45,14 @@ Each user, in `GET /admin/users` and the rename, quota and suspension responses,
     "createdAt": "2026-01-15T10:00:00.000Z",
     "isSuperuser": false,
     "suspendedAt": null,
-    "uploads": { "usedBytes": 140, "count": 2, "quotaBytes": 10737418240, "hasCustomQuota": false }
+    "uploads": { "usedBytes": 140, "count": 2, "quotaBytes": 10737418240, "hasCustomQuota": false, "maxFileSizeBytes": 104857600, "hasCustomMaxFileSize": false }
 }
 ```
 
 - `createdAt` falls back to the id's timestamp for users made before the field existed.
 - `suspendedAt` is when the user was suspended, or `null` while they aren't.
 - `quotaBytes` is the user's own quota when `hasCustomQuota` is `true`, otherwise the default from `UPLOAD_USER_QUOTA_MB`, `10240` MB when unset.
+- `maxFileSizeBytes` is the largest file one of the user's uploads takes: their own limit when `hasCustomMaxFileSize` is `true`, otherwise the default from `UPLOAD_MAX_FILESIZE`, `100` MB when unset.
 
 ## `GET /admin/users`
 
@@ -86,7 +88,7 @@ An invalid value, or a parameter given twice, answers `400` `Invalid value for <
         "createdAt": "2026-01-15T10:00:00.000Z",
         "isSuperuser": false,
         "suspendedAt": null,
-        "uploads": { "usedBytes": 140, "count": 2, "quotaBytes": 10737418240, "hasCustomQuota": false },
+        "uploads": { "usedBytes": 140, "count": 2, "quotaBytes": 10737418240, "hasCustomQuota": false, "maxFileSizeBytes": 104857600, "hasCustomMaxFileSize": false },
         "hasPassword": true,
         "emailVerified": true,
         "githubLogin": null,
@@ -164,6 +166,26 @@ JSON body:
 | `400` | `Invalid ID format: must be a 24 character HEX string.` | Invalid `:id` |
 | `404` | `There is no such user with that ID.` | No such user, checked before `quotaBytes`, or deleted while the request ran |
 | `400` | `quotaBytes must be a whole number of bytes from 0, or null for the default quota.` | `quotaBytes` is missing, negative, fractional, too large or not a number (e.g. `"100"`) |
+
+## `PATCH /admin/users/:id/upload-max-file-size`
+
+JSON body:
+
+| Field | Values |
+| --- | --- |
+| `maxFileSizeBytes` | Integer from `1` up to `9007199254740991` (`Number.MAX_SAFE_INTEGER`) bytes, or `null` to go back to the default limit |
+
+```json
+{ "message": "Upload file size limit updated successfully.", "user": { "id": "64b7f0c2a1b2c3d4e5f60718", "...": "..." } }
+```
+
+`user` has the shape above, with the new limit. The limit replaces `UPLOAD_MAX_FILESIZE` for this user, above or below it, from their next upload: `POST /upload` checks the `Content-Length`, the streamed body and the file against it, its `413` messages name it (in MB when it's a whole number of MB, otherwise in bytes), and `GET /uploads/usage` reports it as `maxFileSizeBytes`. Their stored files stay.
+
+| Status | `error` | When |
+| --- | --- | --- |
+| `400` | `Invalid ID format: must be a 24 character HEX string.` | Invalid `:id` |
+| `404` | `There is no such user with that ID.` | No such user, checked before `maxFileSizeBytes`, or deleted while the request ran |
+| `400` | `maxFileSizeBytes must be a whole number of bytes from 1, or null for the default limit.` | `maxFileSizeBytes` is missing, zero, negative, fractional, too large or not a number (e.g. `"100"`) |
 
 ## `PATCH /admin/users/:id/suspension`
 
@@ -393,7 +415,7 @@ No parameters.
 - `users`, `pastes` and `shortUrls` count every user, paste and short URL, the superuser's included. They're exact counts (a Prisma `$count`).
 - `uploads.total` counts every upload, `public` and `private` those with that visibility (uploads without a stored visibility count as private, like everywhere else), and `storedBytes` is the sum of their file sizes.
 - `pendingRegistrations` counts the sign-ups waiting for their e-mail code whose 24-hour registration hasn't expired yet, even if their 15-minute code has (a new one can still be sent).
-- `settings.defaultUploadQuotaBytes` is the quota of users without their own, from `UPLOAD_USER_QUOTA_MB` (`10240` MB when unset), and `settings.maxFileSizeBytes` the largest file one upload takes, from `UPLOAD_MAX_FILESIZE` (`100` MB when unset).
+- `settings.defaultUploadQuotaBytes` is the quota of users without their own, from `UPLOAD_USER_QUOTA_MB` (`10240` MB when unset), and `settings.maxFileSizeBytes` the largest file one upload takes for users without their own limit, from `UPLOAD_MAX_FILESIZE` (`100` MB when unset).
 
 ## `DELETE /admin/rate-limits`
 

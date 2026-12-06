@@ -88,7 +88,14 @@ const exampleUser = {
     createdAt: "2026-01-15T10:00:00.000Z",
     isSuperuser: false,
     suspendedAt: null as string | null,
-    uploads: { usedBytes: 140, count: 2, quotaBytes: 10737418240, hasCustomQuota: false }
+    uploads: {
+        usedBytes: 140,
+        count: 2,
+        quotaBytes: 10737418240,
+        hasCustomQuota: false,
+        maxFileSizeBytes: 104857600,
+        hasCustomMaxFileSize: false
+    }
 };
 const exampleUpload = {
     id: "64b7f1d3b2c3d4e5f6071829",
@@ -237,7 +244,14 @@ export const components: DocsModule["components"] = {
                 }),
                 uploads: {
                     type: "object",
-                    required: ["usedBytes", "count", "quotaBytes", "hasCustomQuota"],
+                    required: [
+                        "usedBytes",
+                        "count",
+                        "quotaBytes",
+                        "hasCustomQuota",
+                        "maxFileSizeBytes",
+                        "hasCustomMaxFileSize"
+                    ],
                     properties: {
                         usedBytes: { type: "integer", minimum: 0 },
                         count: { type: "integer", minimum: 0 },
@@ -247,7 +261,14 @@ export const components: DocsModule["components"] = {
                             description:
                                 "The user's own quota when `hasCustomQuota` is `true`, otherwise the default from `UPLOAD_USER_QUOTA_MB`."
                         },
-                        hasCustomQuota: { type: "boolean" }
+                        hasCustomQuota: { type: "boolean" },
+                        maxFileSizeBytes: {
+                            type: "integer",
+                            minimum: 1,
+                            description:
+                                "The largest file one of the user's uploads takes: their own limit when `hasCustomMaxFileSize` is `true`, otherwise the default from `UPLOAD_MAX_FILESIZE`."
+                        },
+                        hasCustomMaxFileSize: { type: "boolean" }
                     }
                 }
             },
@@ -498,6 +519,50 @@ export const paths: DocsModule["paths"] = {
                 ),
                 "404": errorResponse(
                     "No user has this ID, checked before `quotaBytes`, or the user was deleted while the request ran.",
+                    Responses.Admin.userNotFound
+                ),
+                "413": requestTooLarge
+            }
+        })
+    },
+    "/admin/users/{id}/upload-max-file-size": {
+        parameters: [parameter("AdminUserId")],
+        patch: adminOperation("admin:write", {
+            summary: "Set a user's upload file size limit",
+            description:
+                "Sets the largest file one of the user's uploads takes, or resets it to the default from `UPLOAD_MAX_FILESIZE` with `null`. It replaces the default either way, above or below it. It applies from the user's next upload: their stored files stay, and an upload already running keeps the limit it started with.",
+            requestBody: jsonBody(
+                {
+                    type: "object",
+                    required: ["maxFileSizeBytes"],
+                    properties: {
+                        maxFileSizeBytes: nullable("integer", {
+                            minimum: 1,
+                            maximum: Number.MAX_SAFE_INTEGER,
+                            description:
+                                "The limit in bytes, or `null` to go back to the default limit."
+                        })
+                    }
+                },
+                { maxFileSizeBytes: 1073741824 }
+            ),
+            responses: {
+                "200": userMessage("The limit is set.", Responses.Admin.maxFileSizeUpdatedSuccess, {
+                    ...exampleUser,
+                    uploads: {
+                        ...exampleUser.uploads,
+                        maxFileSizeBytes: 1073741824,
+                        hasCustomMaxFileSize: true
+                    }
+                }),
+                "400": errorResponse(
+                    'Invalid JSON, an invalid `id`, or `maxFileSizeBytes` missing, zero, negative, fractional, too large or not a number (e.g. `"100"`), checked after the user exists.',
+                    Responses.invalidJson,
+                    Responses.Database.invalidIdFormat,
+                    Responses.Admin.invalidMaxFileSize
+                ),
+                "404": errorResponse(
+                    "No user has this ID, checked before `maxFileSizeBytes`, or the user was deleted while the request ran.",
                     Responses.Admin.userNotFound
                 ),
                 "413": requestTooLarge
@@ -941,7 +1006,7 @@ export const paths: DocsModule["paths"] = {
                                     maxFileSizeBytes: {
                                         type: "integer",
                                         description:
-                                            "The largest file one upload takes, from `UPLOAD_MAX_FILESIZE`."
+                                            "The largest file one upload takes for users without their own limit, from `UPLOAD_MAX_FILESIZE`."
                                     }
                                 }
                             }
