@@ -12,7 +12,12 @@ import {
     GITHUB_REAUTH_MINUTES,
     SESSION_MAX_AGE_MS
 } from "../constants/limits";
-import { renameUser, updateUserSuspension, updateUserUploadQuota } from "../controllers/admin";
+import {
+    renameUser,
+    updateUserSuspension,
+    updateUserUploadMaxFileSize,
+    updateUserUploadQuota
+} from "../controllers/admin";
 import { createApiKey, rotateApiKeyById } from "../controllers/apiKeys";
 import { login, verifyRegistration } from "../controllers/authentication";
 import { finishPasskeyRegistration, passkeyLogin } from "../controllers/passkeys";
@@ -950,6 +955,19 @@ describe("Vanished account tests", (): void => {
                 await run(updateUserUploadQuota, {
                     params: { id: user.id },
                     body: { quotaBytes: 1024 }
+                }),
+                404,
+                Responses.Admin.userNotFound
+            );
+        });
+
+        it("should answer 404 from PATCH /admin/users/:id/upload-max-file-size when the user is deleted before the re-read", async (): Promise<void> => {
+            vanishDuringLookup("getUserUploadQuota", 1, false);
+
+            expectAnswer(
+                await run(updateUserUploadMaxFileSize, {
+                    params: { id: user.id },
+                    body: { maxFileSizeBytes: 1024 }
                 }),
                 404,
                 Responses.Admin.userNotFound

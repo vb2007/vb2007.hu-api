@@ -86,6 +86,7 @@ const adminRoutes: [Method, string][] = [
     ["get", "/admin/users/:objectId"],
     ["patch", "/admin/users/:objectId"],
     ["patch", "/admin/users/:objectId/upload-quota"],
+    ["patch", "/admin/users/:objectId/upload-max-file-size"],
     ["patch", "/admin/users/:objectId/suspension"],
     ["get", "/admin/users/:objectId/uploads"],
     ["get", "/admin/uploads"],
