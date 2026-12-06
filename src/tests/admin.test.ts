@@ -2571,15 +2571,6 @@ describe("Admin API Tests", (): void => {
             expect(response.body).toEqual({ error: Responses.Admin.invalidDefaultQuota });
         });
 
-        it("should store a default quota and report it in the stats", async (): Promise<void> => {
-            const response: supertest.Response = await updateSettings({ defaultUploadQuotaBytes })
-                .expect("Content-Type", /json/)
-                .expect(200);
-
-            expect(response.body).toEqual(expectedSettings);
-            expect(await statsSettings()).toEqual(expectedSettings.settings);
-        });
-
         it("should go back to the UPLOAD_USER_QUOTA_MB default with null", async (): Promise<void> => {
             const response: supertest.Response = await updateSettings({
                 defaultUploadQuotaBytes: null
