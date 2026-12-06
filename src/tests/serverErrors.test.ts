@@ -241,6 +241,17 @@ describe("Server Error Response Tests", (): void => {
         );
     });
 
+    it("should not read an upload whose client left during the size lookup", async (): Promise<void> => {
+        failUpload(internalError);
+        const socket: EventEmitter = Object.assign(new EventEmitter(), { destroyed: true });
+
+        const res: FakeResponse = await run(handleUpload, fakeRequest({ socket }));
+
+        expect(multerHelpers.upload).not.toHaveBeenCalled();
+        expect(res.status).not.toHaveBeenCalled();
+        expect(socket.listenerCount("close")).toBe(0);
+    });
+
     it("should hide the error of a failing file upload", async (): Promise<void> => {
         failUpload(internalError);
 

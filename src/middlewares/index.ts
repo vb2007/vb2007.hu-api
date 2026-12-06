@@ -485,6 +485,10 @@ export const parseJsonBody = (
 };
 
 const receiveUpload = (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (req.socket.destroyed) {
+        return;
+    }
+
     if (isOverContentLength(req, req.maxFileSizeBytes + UPLOAD_MULTIPART_OVERHEAD_BYTES)) {
         return answerTooLarge(res, Responses.UserUploads.uploadTooLarge(req.maxFileSizeBytes));
     }
