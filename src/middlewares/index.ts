@@ -28,20 +28,15 @@ import {
 } from "../helpers/apiKeys";
 import { answerRejectedClient, clientOf } from "../helpers/oauthClients";
 import { limitApiKeyChecks } from "./rateLimit";
-import {
-    upload,
-    maxUploadBytes,
-    fileTooLargeError,
-    uploadTooLargeError,
-    isMalformedMultipartError
-} from "../helpers/multer";
+import { upload, isMalformedMultipartError } from "../helpers/multer";
 import { detectUploadType } from "../helpers/fileType";
-import { findUploadLimitRejection } from "../helpers/uploadQuota";
+import { findUploadLimitRejection, getMaxFileSizeBytes } from "../helpers/uploadQuota";
 import {
     API_KEY_LAST_USE_INTERVAL_MS,
     JSON_BODY_MAX_BYTES,
     OAUTH_TOKEN_FORM_MAX_BYTES,
-    PIPELINED_REQUESTS_MAX
+    PIPELINED_REQUESTS_MAX,
+    UPLOAD_MULTIPART_OVERHEAD_BYTES
 } from "../constants/limits";
 import {
     discardUpload,
@@ -489,13 +484,19 @@ export const parseJsonBody = (
     });
 };
 
-export const handleUpload = (
+export const handleUpload = async (
     req: express.Request,
     res: express.Response,
     next: express.NextFunction
 ) => {
-    if (isOverContentLength(req, maxUploadBytes)) {
-        return answerTooLarge(res, uploadTooLargeError);
+    try {
+        req.maxFileSizeBytes = await getMaxFileSizeBytes(get(req, "identity._id"));
+    } catch (error) {
+        return next(error);
+    }
+
+    if (isOverContentLength(req, req.maxFileSizeBytes + UPLOAD_MULTIPART_OVERHEAD_BYTES)) {
+        return answerTooLarge(res, Responses.UserUploads.uploadTooLarge(req.maxFileSizeBytes));
     }
 
     req.uploadId = newObjectId();
@@ -507,7 +508,7 @@ export const handleUpload = (
     // An answered request is no longer watched by Node, so multer never learns that its client left
     req.socket.once("close", abortOnSocketClose);
 
-    upload.single("file")(req, res, async (error) => {
+    upload(req.maxFileSizeBytes).single("file")(req, res, async (error) => {
         req.socket.off("close", abortOnSocketClose);
 
         if (res.headersSent) {
@@ -539,7 +540,7 @@ export const handleUpload = (
         }
 
         if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
-            return answerTooLarge(res, fileTooLargeError);
+            return answerTooLarge(res, Responses.UserUploads.fileTooLarge(req.maxFileSizeBytes));
         }
 
         if (error instanceof multer.MulterError || isMalformedMultipartError(error)) {

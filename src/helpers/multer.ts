@@ -30,13 +30,9 @@ export const maxFileSizeBytes: number =
     1024 *
     1024;
 
-export const maxUploadBytes: number = maxFileSizeBytes + UPLOAD_MULTIPART_OVERHEAD_BYTES;
+export const fileTooLargeError: string = Responses.UserUploads.fileTooLarge(maxFileSizeBytes);
 
-const maxFileSizeMb: number = maxFileSizeBytes / 1024 / 1024;
-
-export const fileTooLargeError: string = Responses.UserUploads.fileTooLarge(maxFileSizeMb);
-
-export const uploadTooLargeError: string = Responses.UserUploads.uploadTooLarge(maxFileSizeMb);
+export const uploadTooLargeError: string = Responses.UserUploads.uploadTooLarge(maxFileSizeBytes);
 
 const diskStorage: multer.StorageEngine = multer.diskStorage({
     destination: (req, file, cb) => {
@@ -101,7 +97,7 @@ const storage: multer.StorageEngine = {
         storingUploads.add(req);
         trackUploadInFlight(req);
         file.stream.once("limit", (): void => {
-            rejectUpload(req, 413, fileTooLargeError);
+            rejectUpload(req, 413, Responses.UserUploads.fileTooLarge(req.maxFileSizeBytes));
             // busboy only ends a truncated file at its closing boundary, so multer would read the whole body first
             file.stream.push(null);
         });
@@ -125,13 +121,18 @@ const storage: multer.StorageEngine = {
 
 // multer only answers a rejected upload once the whole body has been read, so watch its parser to answer at once
 const streamHandler = (req: express.Request, busboy: Writable): void => {
+    const maxUploadBytes: number = req.maxFileSizeBytes + UPLOAD_MULTIPART_OVERHEAD_BYTES;
     let receivedBytes: number = 0;
 
     req.on("data", (chunk: Buffer): void => {
         receivedBytes += chunk.length;
 
         if (receivedBytes > maxUploadBytes && !rejectedUploads.has(req)) {
-            answerAndClose(req.res, 413, uploadTooLargeError);
+            answerAndClose(
+                req.res,
+                413,
+                Responses.UserUploads.uploadTooLarge(req.maxFileSizeBytes)
+            );
         }
     });
     busboy.once("fieldsLimit", (): void => rejectPart(req, "LIMIT_FIELD_COUNT"));
@@ -162,14 +163,15 @@ const streamHandler = (req: express.Request, busboy: Writable): void => {
     req.pipe(busboy);
 };
 
-export const upload: multer.Multer = multer({
-    storage: storage,
-    defParamCharset: "utf8",
-    limits: {
-        fileSize: maxFileSizeBytes,
-        fields: UPLOAD_MAX_FIELDS,
-        files: UPLOAD_MAX_FILES,
-        parts: UPLOAD_MAX_FIELDS + UPLOAD_MAX_FILES
-    },
-    streamHandler
-});
+export const upload = (fileSizeBytes: number): multer.Multer =>
+    multer({
+        storage: storage,
+        defParamCharset: "utf8",
+        limits: {
+            fileSize: fileSizeBytes,
+            fields: UPLOAD_MAX_FIELDS,
+            files: UPLOAD_MAX_FILES,
+            parts: UPLOAD_MAX_FIELDS + UPLOAD_MAX_FILES
+        },
+        streamHandler
+    });
