@@ -952,7 +952,7 @@ describe("Admin API Tests", (): void => {
         });
 
         it("should answer 413 once a streamed body passes the user's limit", async (): Promise<void> => {
-            const totalBytes: number = smallLimitBytes + 2 * UPLOAD_MULTIPART_OVERHEAD_BYTES;
+            const totalBytes: number = 8 * UPLOAD_MULTIPART_OVERHEAD_BYTES;
 
             const answer: OverLimitAnswer = await sendOverLimitBody(
                 "/upload",
