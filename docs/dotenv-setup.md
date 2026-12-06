@@ -25,7 +25,7 @@ nano .env
 | `CDN_URL` | CDN origin without a path, upload URLs are `<CDN_URL>/useruploads/<userId>/<uploadId><ext>`, signed for private uploads (see [cdn-setup](./cdn-setup.md)) | `https://cdn.vb2007.hu` |
 | `UPLOAD_DISK_DIRECTORY` | Folder for uploaded files, stored as `<userId>/<uploadId><ext>`, should be an absolute path (a relative one resolves from the working directory). Uploads stream to `<userId>/<uploadId>~partial` first, and those over an hour old are removed (see the [README](../README.md#day-to-day)) | `/tmp/uploads` |
 | `UPLOAD_MAX_FILESIZE` | Upload size limit in MB for users without their own limit, defaults to `100` if missing or not a positive integer in plain decimal digits (no `0x10`, `1e3`, signs or spaces) whose byte count is a safe integer | `10` |
-| `UPLOAD_USER_QUOTA_MB` | Storage quota per user in MB, defaults to `10240` if missing or not a positive integer in plain decimal digits (no `0x10`, `1e3`, signs or spaces) whose byte count is a safe integer. A user's `uploadQuotaBytes` field overrides it when set | `10240` |
+| `UPLOAD_USER_QUOTA_MB` | Storage quota per user in MB, defaults to `10240` if missing or not a positive integer in plain decimal digits (no `0x10`, `1e3`, signs or spaces) whose byte count is a safe integer. It's the default quota until the superuser sets another through `PATCH /admin/settings`, and a user's `uploadQuotaBytes` field overrides both when set | `10240` |
 | `SUPERUSER_EMAIL` | E-mail of the superuser, matched trimmed and case-insensitive. E-mails are stored trimmed and lower-cased, so only one account can match it. An e-mail rather than a username because usernames can be changed. Empty or missing means there is no superuser | `admin@example.com` |
 
 ## Unit test variables

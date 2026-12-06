@@ -14,6 +14,7 @@ import {
     setUserUploadMaxFileSize,
     setUserUploadQuota
 } from "../database/users";
+import { updateSettings as updateStoredSettings } from "../database/settings";
 import { deleteUserOauthCodes } from "../database/oauthCodes";
 import {
     findUploads,
@@ -65,7 +66,7 @@ import {
     toShortUrlListOptions,
     toShortUrlPagination
 } from "../helpers/shortUrls";
-import { calculateUploadUsage, defaultUploadQuotaBytes } from "../helpers/uploadQuota";
+import { calculateUploadUsage, getDefaultUploadQuotaBytes } from "../helpers/uploadQuota";
 import { removeUserContent } from "../helpers/userContent";
 import { isUsernameTaken, usernameFormatError } from "../helpers/username";
 import { clearRateLimits } from "../middlewares/rateLimit";
@@ -91,10 +92,13 @@ export const listUsers = async (
 
         const options = toUserListOptions(req.query);
 
-        const [users, total] = await findUsersWithUploadUsage(options);
+        const [[users, total], defaultQuotaBytes] = await Promise.all([
+            findUsersWithUploadUsage(options),
+            getDefaultUploadQuotaBytes()
+        ]);
 
         return res.status(200).json({
-            users: users.map((user) => toAdminUser(user, user.uploadUsage)),
+            users: users.map((user) => toAdminUser(user, user.uploadUsage, defaultQuotaBytes)),
             pagination: {
                 limit: options.limit,
                 page: options.page,
@@ -127,15 +131,16 @@ export const getUserDetailsById = async (
             return res.status(404).json({ error: Responses.Admin.userNotFound });
         }
 
-        const [usage, pastes, shortUrls] = await Promise.all([
+        const [usage, pastes, shortUrls, defaultQuotaBytes] = await Promise.all([
             calculateUploadUsage(id),
             countPastesByUser(id),
-            countShortUrlsByUser(id)
+            countShortUrlsByUser(id),
+            getDefaultUploadQuotaBytes()
         ]);
 
         return res.status(200).json({
             user: {
-                ...toAdminUser(user, usage),
+                ...toAdminUser(user, usage, defaultQuotaBytes),
                 ...toAccountStatus(user.authentication),
                 githubLogin: user.githubLogin ?? null,
                 counts: { pastes, shortUrls, uploads: usage.count },
@@ -171,15 +176,20 @@ export const updateUserUploadQuota = async (
 
         await setUserUploadQuota(id, quotaBytes);
 
-        const [user, usage] = await Promise.all([getUserUploadQuota(id), calculateUploadUsage(id)]);
+        const [user, usage, defaultQuotaBytes] = await Promise.all([
+            getUserUploadQuota(id),
+            calculateUploadUsage(id),
+            getDefaultUploadQuotaBytes()
+        ]);
 
         if (!user) {
             return res.status(404).json({ error: Responses.Admin.userNotFound });
         }
 
-        return res
-            .status(200)
-            .json({ message: Responses.Admin.quotaUpdatedSuccess, user: toAdminUser(user, usage) });
+        return res.status(200).json({
+            message: Responses.Admin.quotaUpdatedSuccess,
+            user: toAdminUser(user, usage, defaultQuotaBytes)
+        });
     } catch (error) {
         return next(error);
     }
@@ -209,7 +219,11 @@ export const updateUserUploadMaxFileSize = async (
 
         await setUserUploadMaxFileSize(id, maxFileSizeBytes);
 
-        const [user, usage] = await Promise.all([getUserUploadQuota(id), calculateUploadUsage(id)]);
+        const [user, usage, defaultQuotaBytes] = await Promise.all([
+            getUserUploadQuota(id),
+            calculateUploadUsage(id),
+            getDefaultUploadQuotaBytes()
+        ]);
 
         if (!user) {
             return res.status(404).json({ error: Responses.Admin.userNotFound });
@@ -217,7 +231,7 @@ export const updateUserUploadMaxFileSize = async (
 
         return res.status(200).json({
             message: Responses.Admin.maxFileSizeUpdatedSuccess,
-            user: toAdminUser(user, usage)
+            user: toAdminUser(user, usage, defaultQuotaBytes)
         });
     } catch (error) {
         return next(error);
@@ -263,9 +277,10 @@ export const renameUser = async (
             return res.status(404).json({ error: Responses.Admin.userNotFound });
         }
 
-        const [renamedUser, usage] = await Promise.all([
+        const [renamedUser, usage, defaultQuotaBytes] = await Promise.all([
             getUserUploadQuota(id),
-            calculateUploadUsage(id)
+            calculateUploadUsage(id),
+            getDefaultUploadQuotaBytes()
         ]);
 
         if (!renamedUser) {
@@ -274,7 +289,7 @@ export const renameUser = async (
 
         return res.status(200).json({
             message: Responses.Admin.userRenamedSuccess,
-            user: toAdminUser(renamedUser, usage)
+            user: toAdminUser(renamedUser, usage, defaultQuotaBytes)
         });
     } catch (error) {
         if (isDuplicateKeyError(error)) {
@@ -316,7 +331,11 @@ export const updateUserSuspension = async (
         await setUserSuspension(id, suspended);
         await deleteUserOauthCodes(id);
 
-        const [user, usage] = await Promise.all([getUserUploadQuota(id), calculateUploadUsage(id)]);
+        const [user, usage, defaultQuotaBytes] = await Promise.all([
+            getUserUploadQuota(id),
+            calculateUploadUsage(id),
+            getDefaultUploadQuotaBytes()
+        ]);
 
         if (!user) {
             return res.status(404).json({ error: Responses.Admin.userNotFound });
@@ -326,7 +345,7 @@ export const updateUserSuspension = async (
             message: suspended
                 ? Responses.Admin.userSuspendedSuccess
                 : Responses.Admin.userUnsuspendedSuccess,
-            user: toAdminUser(user, usage)
+            user: toAdminUser(user, usage, defaultQuotaBytes)
         });
     } catch (error) {
         return next(error);
@@ -571,19 +590,26 @@ export const resetUserMfa = async (
     }
 };
 
+const toAdminSettings = async () => ({
+    defaultUploadQuotaBytes: await getDefaultUploadQuotaBytes(),
+    maxFileSizeBytes
+});
+
 export const getStats = async (
     req: express.Request,
     res: express.Response,
     next: express.NextFunction
 ) => {
     try {
-        const [users, pastes, shortUrls, uploadGroups, pendingRegistrations] = await Promise.all([
-            countUsers(),
-            countPastes(),
-            countShortUrls(),
-            getUploadTotalsByVisibility(),
-            countPendingRegistrations()
-        ]);
+        const [users, pastes, shortUrls, uploadGroups, pendingRegistrations, settings] =
+            await Promise.all([
+                countUsers(),
+                countPastes(),
+                countShortUrls(),
+                getUploadTotalsByVisibility(),
+                countPendingRegistrations(),
+                toAdminSettings()
+            ]);
 
         return res.status(200).json({
             users,
@@ -591,7 +617,30 @@ export const getStats = async (
             shortUrls,
             uploads: toUploadTotals(uploadGroups),
             pendingRegistrations,
-            settings: { defaultUploadQuotaBytes, maxFileSizeBytes }
+            settings
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+export const updateSettings = async (
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction
+) => {
+    try {
+        const { defaultUploadQuotaBytes } = req.body ?? {};
+
+        if (!isUploadQuota(defaultUploadQuotaBytes)) {
+            return res.status(400).json({ error: Responses.Admin.invalidDefaultQuota });
+        }
+
+        await updateStoredSettings({ defaultUploadQuotaBytes });
+
+        return res.status(200).json({
+            message: Responses.Admin.settingsUpdatedSuccess,
+            settings: await toAdminSettings()
         });
     } catch (error) {
         return next(error);

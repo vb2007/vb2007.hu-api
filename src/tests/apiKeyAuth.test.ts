@@ -97,6 +97,7 @@ const adminRoutes: [Method, string][] = [
     ["delete", "/admin/users/:objectId/mfa"],
     ["delete", "/admin/users/:objectId/api-keys"],
     ["get", "/admin/stats"],
+    ["patch", "/admin/settings"],
     ["get", "/admin/pastes"],
     ["get", "/admin/pending-registrations"],
     ["delete", "/admin/pending-registrations/:objectId"]

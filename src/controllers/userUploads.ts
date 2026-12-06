@@ -28,7 +28,7 @@ import {
     calculateUploadUsage,
     findUploadLimitRejection,
     toMaxFileSizeBytes,
-    toUploadQuotaBytes
+    uploadQuotaBytesOf
 } from "../helpers/uploadQuota";
 import { getUserUploadQuota } from "../database/users";
 import { withLock } from "../helpers/lock";
@@ -107,7 +107,7 @@ export const getUploadUsage = async (
 
         return res.status(200).json({
             usedBytes,
-            quotaBytes: toUploadQuotaBytes(user),
+            quotaBytes: await uploadQuotaBytesOf(user),
             count,
             maxCount: UPLOADS_PER_ACCOUNT,
             maxFileSizeBytes: toMaxFileSizeBytes(user),

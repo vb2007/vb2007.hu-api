@@ -108,6 +108,7 @@ const exampleUpload = {
     uploadedOn: "2026-01-15T10:05:00.000Z",
     updatedOn: "2026-01-15T10:05:00.000Z"
 };
+const exampleSettings = { defaultUploadQuotaBytes: 10737418240, maxFileSizeBytes: 104857600 };
 const examplePagination = (sortBy: string) => ({
     limit: 20,
     page: 1,
@@ -161,7 +162,7 @@ export const tags: DocsModule["tags"] = [
     {
         name: "Admin",
         description:
-            "Superuser-only routes: users, their quotas, suspensions, sessions, MFA and API keys, every upload, short URL and paste, pending registrations, the site's totals, the mail budget and rate-limit lockouts. The superuser is the account whose e-mail matches `SUPERUSER_EMAIL`. Its API keys with `admin:read` or `admin:write` work on every route but `DELETE /admin/rate-limits`, which needs the session, and can't log out the superuser's own account through `POST /admin/users/{id}/logout`. An `admin:read` key gets signed links to every private upload from `GET /admin/uploads` and `GET /admin/users/{id}/uploads`, so guard it like an `admin:write` one. The admin scopes are checked against `SUPERUSER_EMAIL` on every request: once it moves, the old account's admin keys answer `403` but stay listed, and work again if it moves back, so revoke them with `DELETE /admin/users/{id}/api-keys`."
+            "Superuser-only routes: users, their quotas, suspensions, sessions, MFA and API keys, every upload, short URL and paste, pending registrations, the site's totals and settings, the mail budget and rate-limit lockouts. The superuser is the account whose e-mail matches `SUPERUSER_EMAIL`. Its API keys with `admin:read` or `admin:write` work on every route but `DELETE /admin/rate-limits`, which needs the session, and can't log out the superuser's own account through `POST /admin/users/{id}/logout`. An `admin:read` key gets signed links to every private upload from `GET /admin/uploads` and `GET /admin/users/{id}/uploads`, so guard it like an `admin:write` one. The admin scopes are checked against `SUPERUSER_EMAIL` on every request: once it moves, the old account's admin keys answer `403` but stay listed, and work again if it moves back, so revoke them with `DELETE /admin/users/{id}/api-keys`."
     }
 ];
 
@@ -259,7 +260,7 @@ export const components: DocsModule["components"] = {
                             type: "integer",
                             minimum: 0,
                             description:
-                                "The user's own quota when `hasCustomQuota` is `true`, otherwise the default from `UPLOAD_USER_QUOTA_MB`."
+                                "The user's own quota when `hasCustomQuota` is `true`, otherwise the default quota: the one set through `PATCH /admin/settings`, or `UPLOAD_USER_QUOTA_MB` while none is."
                         },
                         hasCustomQuota: { type: "boolean" },
                         maxFileSizeBytes: {
@@ -329,6 +330,24 @@ export const components: DocsModule["components"] = {
                     }
                 }
             ]
+        },
+        AdminSettings: {
+            type: "object",
+            required: ["defaultUploadQuotaBytes", "maxFileSizeBytes"],
+            properties: {
+                defaultUploadQuotaBytes: {
+                    type: "integer",
+                    minimum: 0,
+                    description:
+                        "The quota of users without their own: the one set through `PATCH /admin/settings`, or `UPLOAD_USER_QUOTA_MB` while none is."
+                },
+                maxFileSizeBytes: {
+                    type: "integer",
+                    description:
+                        "The largest file one upload takes for users without their own limit, from `UPLOAD_MAX_FILESIZE`."
+                }
+            },
+            example: exampleSettings
         },
         AdminPagination: {
             type: "object",
@@ -994,22 +1013,7 @@ export const paths: DocsModule["paths"] = {
                                 minimum: 0,
                                 description: `Sign-ups waiting for their e-mail code whose ${PENDING_REGISTRATION_HOURS}-hour registration hasn't expired.`
                             },
-                            settings: {
-                                type: "object",
-                                required: ["defaultUploadQuotaBytes", "maxFileSizeBytes"],
-                                properties: {
-                                    defaultUploadQuotaBytes: {
-                                        type: "integer",
-                                        description:
-                                            "The quota of users without their own, from `UPLOAD_USER_QUOTA_MB`."
-                                    },
-                                    maxFileSizeBytes: {
-                                        type: "integer",
-                                        description:
-                                            "The largest file one upload takes for users without their own limit, from `UPLOAD_MAX_FILESIZE`."
-                                    }
-                                }
-                            }
+                            settings: schema("AdminSettings")
                         }
                     },
                     {
@@ -1018,12 +1022,54 @@ export const paths: DocsModule["paths"] = {
                         shortUrls: 35,
                         uploads: { total: 80, public: 12, private: 68, storedBytes: 524288000 },
                         pendingRegistrations: 3,
-                        settings: {
-                            defaultUploadQuotaBytes: 10737418240,
-                            maxFileSizeBytes: 104857600
-                        }
+                        settings: exampleSettings
                     }
                 )
+            }
+        })
+    },
+    "/admin/settings": {
+        patch: adminOperation("admin:write", {
+            summary: "Change the site settings",
+            description:
+                "Sets the default upload quota, the quota of every user without their own, or resets it to `UPLOAD_USER_QUOTA_MB` with `null`. It applies at once to every such user's next upload, `GET /uploads/usage` and the admin user answers. A default below a user's usage is accepted: their files stay, but every new upload answers `413` (or `409` first while the account is at the upload cap). Unknown fields are ignored.",
+            requestBody: jsonBody(
+                {
+                    type: "object",
+                    required: ["defaultUploadQuotaBytes"],
+                    properties: {
+                        defaultUploadQuotaBytes: nullable("integer", {
+                            minimum: 0,
+                            maximum: Number.MAX_SAFE_INTEGER,
+                            description:
+                                "The default quota in bytes, or `null` to go back to `UPLOAD_USER_QUOTA_MB`."
+                        })
+                    }
+                },
+                { defaultUploadQuotaBytes: 21474836480 }
+            ),
+            responses: {
+                "200": json(
+                    "The settings are changed. `settings` holds the values now in effect, like `GET /admin/stats`.",
+                    {
+                        type: "object",
+                        required: ["message", "settings"],
+                        properties: {
+                            message: { type: "string" },
+                            settings: schema("AdminSettings")
+                        }
+                    },
+                    {
+                        message: Responses.Admin.settingsUpdatedSuccess,
+                        settings: { ...exampleSettings, defaultUploadQuotaBytes: 21474836480 }
+                    }
+                ),
+                "400": errorResponse(
+                    'Invalid JSON, or `defaultUploadQuotaBytes` missing, negative, fractional, too large or not a number (e.g. `"100"`).',
+                    Responses.invalidJson,
+                    Responses.Admin.invalidDefaultQuota
+                ),
+                "413": requestTooLarge
             }
         })
     },

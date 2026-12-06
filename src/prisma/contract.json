@@ -24,6 +24,10 @@
       "model": "PendingRegistration",
       "namespace": "__unbound__"
     },
+    "settings": {
+      "model": "Setting",
+      "namespace": "__unbound__"
+    },
     "shorturls": {
       "model": "ShortUrl",
       "namespace": "__unbound__"
@@ -347,6 +351,36 @@
                 },
                 "failures": {
                   "field": "failures"
+                },
+                "id": {
+                  "field": "_id"
+                }
+              }
+            }
+          },
+          "Setting": {
+            "fields": {
+              "defaultUploadQuotaBytes": {
+                "nullable": true,
+                "type": {
+                  "codecId": "mongo/double@1",
+                  "kind": "scalar"
+                }
+              },
+              "id": {
+                "nullable": false,
+                "type": {
+                  "codecId": "mongo/string@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {},
+            "storage": {
+              "collection": "settings",
+              "fields": {
+                "defaultUploadQuotaBytes": {
+                  "field": "defaultUploadQuotaBytes"
                 },
                 "id": {
                   "field": "_id"
@@ -1048,6 +1082,32 @@
                     "code",
                     "email",
                     "expiresAt"
+                  ]
+                },
+                "kind": "mongo-validator",
+                "validationAction": "error",
+                "validationLevel": "strict"
+              }
+            },
+            "settings": {
+              "kind": "mongo-collection",
+              "validator": {
+                "jsonSchema": {
+                  "additionalProperties": false,
+                  "bsonType": "object",
+                  "properties": {
+                    "_id": {
+                      "bsonType": "string"
+                    },
+                    "defaultUploadQuotaBytes": {
+                      "bsonType": [
+                        "null",
+                        "double"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "_id"
                   ]
                 },
                 "kind": "mongo-validator",
@@ -2509,7 +2569,7 @@
         "kind": "mongo-database"
       }
     },
-    "storageHash": "60c8eca8218a1fd48ecaeaa053440f0319a8698133d659da8b162f1efa696d62"
+    "storageHash": "008181b9a939db60853b0bcd967e007fdfc46866750e119fd9dea6d75dfaa9bd"
   },
   "capabilities": {},
   "extensions": {},

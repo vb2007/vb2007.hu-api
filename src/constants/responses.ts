@@ -266,6 +266,9 @@ export class Responses {
             "maxFileSizeBytes must be a whole number of bytes from 1, or null for the default limit.";
         static readonly maxFileSizeUpdatedSuccess: string =
             "Upload file size limit updated successfully.";
+        static readonly invalidDefaultQuota: string =
+            "defaultUploadQuotaBytes must be a whole number of bytes from 0, or null to go back to UPLOAD_USER_QUOTA_MB.";
+        static readonly settingsUpdatedSuccess: string = "Settings updated successfully.";
         static readonly invalidSuspension: string = "suspended must be true or false.";
         static readonly superuserSuspension: string = "The superuser's account can't be suspended.";
         static readonly userSuspendedSuccess: string =
