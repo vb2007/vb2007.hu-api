@@ -13,10 +13,11 @@ import {
 import { TestData } from "../constants/testData";
 import { Responses } from "../constants/responses";
 import { maxFileSizeBytes } from "../helpers/multer";
-import { defaultUploadQuotaBytes } from "../helpers/uploadQuota";
+import { defaultUploadQuotaBytes, getDefaultUploadQuotaBytes } from "../helpers/uploadQuota";
 import { AdminUser, toAdminShortUrl, toAdminUser, toUploadTotals } from "../helpers/admin";
 import { verifyRegistration as verifyRegistrationHandler } from "../controllers/authentication";
 import * as usersDatabase from "../database/users";
+import * as settingsDatabase from "../database/settings";
 import { ObjectId } from "@prisma/orm-mongo/bson";
 import { MongoExistsExpr, MongoFieldFilter } from "@prisma/orm-mongo/query-ast/execution";
 import { db } from "../prisma/db";
@@ -427,10 +428,21 @@ describe("Admin API Tests", (): void => {
 
             const adminUser: AdminUser = toAdminUser(
                 { _id: id, username: "legacy", email: testEmailOf("legacy") },
-                { usedBytes: 0, count: 0 }
+                { usedBytes: 0, count: 0 },
+                defaultUploadQuotaBytes
             );
 
             expect(adminUser.createdAt).toBe(new ObjectId(id).getTimestamp().toISOString());
+        });
+
+        it("should give a user without their own quota the default quota passed in", (): void => {
+            const adminUser: AdminUser = toAdminUser(
+                { _id: newObjectId(), username: "plain", email: testEmailOf("plain") },
+                { usedBytes: 0, count: 0 },
+                1024
+            );
+
+            expect(adminUser.uploads).toMatchObject({ quotaBytes: 1024, hasCustomQuota: false });
         });
     });
 
@@ -2499,6 +2511,93 @@ describe("Admin API Tests", (): void => {
                 }
             );
         });
+    });
+
+    describe("PATCH /admin/settings", (): void => {
+        let settingsUser: TestUser;
+
+        const updateSettings = (
+            body: object,
+            cookie: string = TestData.superuser.cookie
+        ): supertest.Test =>
+            request(TestData.apiURL).patch("/admin/settings").set("Cookie", cookie).send(body);
+
+        const statsSettings = async (): Promise<object> =>
+            (
+                await request(TestData.apiURL)
+                    .get("/admin/stats")
+                    .set("Cookie", TestData.superuser.cookie)
+                    .expect(200)
+            ).body.settings;
+
+        const expectedSettings = {
+            message: Responses.Admin.settingsUpdatedSuccess,
+            settings: { defaultUploadQuotaBytes, maxFileSizeBytes }
+        };
+
+        beforeAll(async (): Promise<void> => {
+            settingsUser = await createTestUser("conf");
+        });
+
+        it("should reject the request when not authenticated", async (): Promise<void> => {
+            const response: supertest.Response = await request(TestData.apiURL)
+                .patch("/admin/settings")
+                .send({ defaultUploadQuotaBytes })
+                .expect(403);
+
+            expect(response.body).toEqual({ error: Responses.notLoggedIn });
+        });
+
+        it("should reject a user who isn't the superuser", async (): Promise<void> => {
+            const response: supertest.Response = await updateSettings(
+                { defaultUploadQuotaBytes },
+                settingsUser.cookie
+            ).expect(403);
+
+            expect(response.body).toEqual({ error: Responses.notAuthorized });
+        });
+
+        it.each([
+            ["a negative", { defaultUploadQuotaBytes: -1 }],
+            ["a fractional", { defaultUploadQuotaBytes: 1.5 }],
+            ["a string", { defaultUploadQuotaBytes: "1024" }],
+            ["an unsafe", { defaultUploadQuotaBytes: Number.MAX_SAFE_INTEGER + 1 }],
+            ["a missing", {}]
+        ])("should return 400 for %s default quota", async (_: string, body: object) => {
+            const response: supertest.Response = await updateSettings(body)
+                .expect("Content-Type", /json/)
+                .expect(400);
+
+            expect(response.body).toEqual({ error: Responses.Admin.invalidDefaultQuota });
+        });
+
+        it("should go back to the UPLOAD_USER_QUOTA_MB default with null", async (): Promise<void> => {
+            const response: supertest.Response = await updateSettings({
+                defaultUploadQuotaBytes: null
+            }).expect(200);
+
+            expect(response.body).toEqual(expectedSettings);
+            expect(await statsSettings()).toEqual(expectedSettings.settings);
+        });
+
+        it.each([
+            [1024, 1024],
+            [0, 0],
+            [null, defaultUploadQuotaBytes]
+        ])(
+            "should make a stored default of %p an effective default of %p",
+            async (stored: number | null, effective: number): Promise<void> => {
+                const getSettings: jest.SpyInstance = jest
+                    .spyOn(settingsDatabase, "getSettings")
+                    .mockResolvedValue({ id: "global", defaultUploadQuotaBytes: stored });
+
+                try {
+                    expect(await getDefaultUploadQuotaBytes()).toBe(effective);
+                } finally {
+                    getSettings.mockRestore();
+                }
+            }
+        );
     });
 
     describe("DELETE /admin/rate-limits", (): void => {

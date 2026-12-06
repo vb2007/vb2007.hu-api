@@ -7,8 +7,8 @@ export const indexCommands = (
     collectionName: (name: string) => string = (name) => name
 ): CreateIndexCommand[] => [
     ...Object.entries(contract.storage.namespaces.__unbound__.entries.collection).flatMap(
-        ([name, { indexes }]) =>
-            indexes.map(
+        ([name, collection]) =>
+            ("indexes" in collection ? collection.indexes : []).map(
                 ({ keys, kind, ...options }) =>
                     new CreateIndexCommand(collectionName(name), keys, options)
             )

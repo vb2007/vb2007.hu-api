@@ -257,6 +257,9 @@ export class Responses {
         static readonly invalidQuota: string =
             "quotaBytes must be a whole number of bytes from 0, or null for the default quota.";
         static readonly quotaUpdatedSuccess: string = "Upload quota updated successfully.";
+        static readonly invalidDefaultQuota: string =
+            "defaultUploadQuotaBytes must be a whole number of bytes from 0, or null to go back to UPLOAD_USER_QUOTA_MB.";
+        static readonly settingsUpdatedSuccess: string = "Settings updated successfully.";
         static readonly invalidSuspension: string = "suspended must be true or false.";
         static readonly superuserSuspension: string = "The superuser's account can't be suspended.";
         static readonly userSuspendedSuccess: string =

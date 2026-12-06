@@ -1,6 +1,6 @@
 # Admin endpoints
 
-Superuser-only endpoints for managing users, their upload quotas, suspensions, MFA and API keys, every upload, short link and paste on the site, and pending registrations, for the site's totals and the day's mail budget, and for clearing rate-limit lockouts. The superuser is the account whose e-mail matches `SUPERUSER_EMAIL` (see [dotenv-setup](./dotenv-setup.md)), logged in with the `__Host-VB-AUTH` cookie. The superuser's [API keys](./api-keys.md#scopes) with `admin:read` or `admin:write` work on every route but `DELETE /admin/rate-limits`, which needs the session, and can't [log out](#post-adminusersidlogout) the superuser's own account.
+Superuser-only endpoints for managing users, their upload quotas, suspensions, MFA and API keys, every upload, short link and paste on the site, and pending registrations, for the site's totals and settings and the day's mail budget, and for clearing rate-limit lockouts. The superuser is the account whose e-mail matches `SUPERUSER_EMAIL` (see [dotenv-setup](./dotenv-setup.md)), logged in with the `__Host-VB-AUTH` cookie. The superuser's [API keys](./api-keys.md#scopes) with `admin:read` or `admin:write` work on every route but `DELETE /admin/rate-limits`, which needs the session, and can't [log out](#post-adminusersidlogout) the superuser's own account.
 
 | Route | What it does |
 | --- | --- |
@@ -18,6 +18,7 @@ Superuser-only endpoints for managing users, their upload quotas, suspensions, M
 | `DELETE /admin/users/:id/api-keys` | Revokes every API key of a user |
 | `DELETE /admin/users/:id/mfa` | Turns off every MFA method of a user who lost their second factor, and ends their session |
 | `GET /admin/stats` | Returns the site's totals and upload settings |
+| `PATCH /admin/settings` | Sets or resets the default upload quota |
 | `DELETE /admin/rate-limits` | Clears the rate-limit counters of an e-mail address, a client IP, an OAuth client or several of them, and the address's daily stored counts (wrong codes and mails sent) |
 | `GET /admin/pastes` | Lists every paste with a short preview and its owner |
 | `GET /admin/pending-registrations` | Lists the sign-ups waiting for their code |
@@ -50,7 +51,7 @@ Each user, in `GET /admin/users` and the rename, quota and suspension responses,
 
 - `createdAt` falls back to the id's timestamp for users made before the field existed.
 - `suspendedAt` is when the user was suspended, or `null` while they aren't.
-- `quotaBytes` is the user's own quota when `hasCustomQuota` is `true`, otherwise the default from `UPLOAD_USER_QUOTA_MB`, `10240` MB when unset.
+- `quotaBytes` is the user's own quota when `hasCustomQuota` is `true`, otherwise the default quota: the one set through [`PATCH /admin/settings`](#patch-adminsettings), or `UPLOAD_USER_QUOTA_MB` (`10240` MB when unset) while none is.
 
 ## `GET /admin/users`
 
@@ -393,7 +394,26 @@ No parameters.
 - `users`, `pastes` and `shortUrls` count every user, paste and short URL, the superuser's included. They're exact counts (a Prisma `$count`).
 - `uploads.total` counts every upload, `public` and `private` those with that visibility (uploads without a stored visibility count as private, like everywhere else), and `storedBytes` is the sum of their file sizes.
 - `pendingRegistrations` counts the sign-ups waiting for their e-mail code whose 24-hour registration hasn't expired yet, even if their 15-minute code has (a new one can still be sent).
-- `settings.defaultUploadQuotaBytes` is the quota of users without their own, from `UPLOAD_USER_QUOTA_MB` (`10240` MB when unset), and `settings.maxFileSizeBytes` the largest file one upload takes, from `UPLOAD_MAX_FILESIZE` (`100` MB when unset).
+- `settings.defaultUploadQuotaBytes` is the quota of users without their own: the one set through [`PATCH /admin/settings`](#patch-adminsettings), or `UPLOAD_USER_QUOTA_MB` (`10240` MB when unset) while none is.
+- `settings.maxFileSizeBytes` is the largest file one upload takes, from `UPLOAD_MAX_FILESIZE` (`100` MB when unset).
+
+## `PATCH /admin/settings`
+
+JSON body (unknown fields are ignored):
+
+| Field | Values |
+| --- | --- |
+| `defaultUploadQuotaBytes` | Integer from `0` up to `9007199254740991` (`Number.MAX_SAFE_INTEGER`) bytes, or `null` to go back to `UPLOAD_USER_QUOTA_MB` |
+
+```json
+{ "message": "Settings updated successfully.", "settings": { "defaultUploadQuotaBytes": 21474836480, "maxFileSizeBytes": 104857600 } }
+```
+
+`settings` holds the values now in effect, like [`GET /admin/stats`](#get-adminstats). The default quota is stored in the `settings` collection and read on every use, so it applies at once to every user without their own quota. A default below a user's usage is accepted: their files stay, but every new upload answers `413` (or `409` first while the account is at the 10000-upload cap, `UPLOADS_PER_ACCOUNT` in `src/constants/limits.ts`).
+
+| Status | `error` | When |
+| --- | --- | --- |
+| `400` | `defaultUploadQuotaBytes must be a whole number of bytes from 0, or null to go back to UPLOAD_USER_QUOTA_MB.` | `defaultUploadQuotaBytes` is missing, negative, fractional, too large or not a number (e.g. `"100"`) |
 
 ## `DELETE /admin/rate-limits`
 
