@@ -18,7 +18,7 @@ Superuser-only endpoints for managing users, their upload quotas, suspensions, M
 | `DELETE /admin/users/:id/api-keys` | Revokes every API key of a user |
 | `DELETE /admin/users/:id/mfa` | Turns off every MFA method of a user who lost their second factor, and ends their session |
 | `GET /admin/stats` | Returns the site's totals and upload settings |
-| `DELETE /admin/rate-limits` | Clears the rate-limit counters of an e-mail address, a client IP or both, and the address's daily wrong-code counts |
+| `DELETE /admin/rate-limits` | Clears the rate-limit counters of an e-mail address, a client IP, an OAuth client or several of them, and the address's daily wrong-code counts |
 | `GET /admin/pastes` | Lists every paste with a short preview and its owner |
 | `GET /admin/pending-registrations` | Lists the sign-ups waiting for their code |
 | `DELETE /admin/pending-registrations/:id` | Removes a pending registration before it expires |
@@ -451,9 +451,10 @@ Each limiter is keyed by one of these, and a request clears every limiter keyed 
 
 | Status | `error` | When |
 | --- | --- | --- |
-| `400` | `Send an email, an ip or both to clear their rate limits.` | Neither `email` nor `ip` is given |
+| `400` | `Send an email, an ip, a clientId or several of them to clear their rate limits.` | None of `email`, `ip` and `clientId` is given |
 | `400` | `email must be a non-empty string.` | `email` is empty, only whitespace or isn't a string |
 | `400` | `ip must be a valid IPv4 or IPv6 address.` | `ip` isn't an IP address, checked after `email` |
+| `400` | `clientId must be the id of a registered OAuth client.` | `clientId` isn't a string or a registered OAuth client's id, checked after `ip` |
 | `403` | `This action needs a logged-in session: API keys aren't accepted here.` | Any `Authorization` header, even next to a valid session |
 
 ## `GET /admin/pastes`
