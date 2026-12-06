@@ -47,7 +47,6 @@ const testPng: Buffer = Buffer.from(
     "base64"
 );
 
-const maxFileSizeMb: number = maxFileSizeBytes / 1024 / 1024;
 const overLimitBytes: number = 5 * maxFileSizeBytes;
 const settleTimeoutMs: number = 5000;
 const followUpWindowMs: number = 1000;
@@ -631,7 +630,7 @@ describe("User Uploads API Tests", (): void => {
 
             expect(response.body).toHaveProperty(
                 "error",
-                Responses.UserUploads.fileTooLarge(maxFileSizeMb)
+                Responses.UserUploads.fileTooLarge(maxFileSizeBytes)
             );
             expect(listUserUploadDir(userId)).toEqual(filesBefore);
         });
@@ -640,12 +639,12 @@ describe("User Uploads API Tests", (): void => {
             [
                 "a Content-Length over the limit",
                 { "Content-Length": String(overLimitBytes) },
-                Responses.UserUploads.uploadTooLarge(maxFileSizeMb)
+                Responses.UserUploads.uploadTooLarge(maxFileSizeBytes)
             ],
             [
                 "a streamed file passing the limit",
                 {},
-                Responses.UserUploads.fileTooLarge(maxFileSizeMb)
+                Responses.UserUploads.fileTooLarge(maxFileSizeBytes)
             ]
         ])(
             "should answer 413 and close the connection before reading all of %s",
@@ -859,7 +858,7 @@ describe("User Uploads API Tests", (): void => {
             expect(answer.statuses).toEqual([413]);
             expect(answer.headers).toMatch(/^Connection: close$/im);
             expect(answer.body).toEqual({
-                error: Responses.UserUploads.uploadTooLarge(maxFileSizeMb)
+                error: Responses.UserUploads.uploadTooLarge(maxFileSizeBytes)
             });
             expect(answer.sentBytes).toBeLessThan(overLimitBytes);
         });
@@ -913,7 +912,7 @@ describe("User Uploads API Tests", (): void => {
                 true,
                 String(overLimitBytes),
                 413,
-                Responses.UserUploads.uploadTooLarge(maxFileSizeMb)
+                Responses.UserUploads.uploadTooLarge(maxFileSizeBytes)
             ],
             ["no session", false, String(maxFileSizeBytes), 403, Responses.notLoggedIn]
         ])(
@@ -1013,7 +1012,7 @@ describe("User Uploads API Tests", (): void => {
                 .expect(413);
 
             expect(response.body).toEqual({
-                error: Responses.UserUploads.uploadTooLarge(maxFileSizeMb)
+                error: Responses.UserUploads.uploadTooLarge(maxFileSizeBytes)
             });
             expect(listUserUploadDir(userId)).toEqual(filesBefore);
         });
@@ -2661,7 +2660,7 @@ describe("DELETE /user during an upload", (): void => {
             deletedBeforeTooLarge,
             upload,
             413,
-            Responses.UserUploads.fileTooLarge(maxFileSizeBytes / 1024 / 1024)
+            Responses.UserUploads.fileTooLarge(maxFileSizeBytes)
         );
     });
 

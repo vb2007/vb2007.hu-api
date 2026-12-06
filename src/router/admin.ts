@@ -19,6 +19,7 @@ import {
     revokeUserApiKeys,
     updateSettings,
     updateUserSuspension,
+    updateUserUploadMaxFileSize,
     updateUserUploadQuota
 } from "../controllers/admin";
 import { isAuthenticated, isAuthenticatedWith, isSuperuser } from "../middlewares";
@@ -37,6 +38,12 @@ export default (router: express.Router): void => {
         isAuthenticatedWith("admin:write"),
         isSuperuser,
         updateUserUploadQuota
+    );
+    router.patch(
+        "/admin/users/:id/upload-max-file-size",
+        isAuthenticatedWith("admin:write"),
+        isSuperuser,
+        updateUserUploadMaxFileSize
     );
     router.patch(
         "/admin/users/:id/suspension",

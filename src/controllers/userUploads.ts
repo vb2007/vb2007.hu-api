@@ -27,11 +27,12 @@ import {
 import {
     calculateUploadUsage,
     findUploadLimitRejection,
-    getUploadQuotaBytes
+    toMaxFileSizeBytes,
+    uploadQuotaBytesOf
 } from "../helpers/uploadQuota";
+import { getUserUploadQuota } from "../database/users";
 import { withLock } from "../helpers/lock";
 import { untrackUploadInFlight } from "../helpers/partialUploads";
-import { maxFileSizeBytes } from "../helpers/multer";
 import { UPLOADS_PER_ACCOUNT } from "../constants/limits";
 import { isStillAuthenticatedWith } from "../middlewares";
 
@@ -99,17 +100,17 @@ export const getUploadUsage = async (
 ) => {
     try {
         const userId: string = get(req, "identity._id");
-        const [quotaBytes, { usedBytes, count, byCategory }] = await Promise.all([
-            getUploadQuotaBytes(userId),
+        const [user, { usedBytes, count, byCategory }] = await Promise.all([
+            getUserUploadQuota(userId),
             calculateUploadUsage(userId)
         ]);
 
         return res.status(200).json({
             usedBytes,
-            quotaBytes,
+            quotaBytes: await uploadQuotaBytesOf(user),
             count,
             maxCount: UPLOADS_PER_ACCOUNT,
-            maxFileSizeBytes,
+            maxFileSizeBytes: toMaxFileSizeBytes(user),
             allowedTypes: ALLOWED_UPLOAD_TYPES,
             byCategory
         });

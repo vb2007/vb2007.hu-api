@@ -101,18 +101,19 @@ type UserAuthentication {
 }
 
 model User {
-  id               ObjectId            @id @map("_id")
-  username         String
-  email            String
-  authentication   UserAuthentication?
-  githubId         String?
-  githubLogin      String?
-  uploadQuotaBytes Double?
-  suspendedAt      Date?
-  createdAt        Date?
-  pastes           Pastebin[]
-  shortUrls        ShortUrl[]
-  uploads          UserUpload[]
+  id                     ObjectId            @id @map("_id")
+  username               String
+  email                  String
+  authentication         UserAuthentication?
+  githubId               String?
+  githubLogin            String?
+  uploadQuotaBytes       Double?
+  uploadMaxFileSizeBytes Double?
+  suspendedAt            Date?
+  createdAt              Date?
+  pastes                 Pastebin[]
+  shortUrls              ShortUrl[]
+  uploads                UserUpload[]
   @@map("users")
   @@unique([email], map: "email_1")
   @@unique([githubId], map: "githubId_1", sparse: true)

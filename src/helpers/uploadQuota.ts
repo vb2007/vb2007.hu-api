@@ -7,7 +7,7 @@ import { getUploadUsageByUser } from "../database/userUploads";
 import { parsePositiveInteger } from "./index";
 import { MAX_SAFE_MEGABYTES, UPLOADS_PER_ACCOUNT } from "../constants/limits";
 import { Responses } from "../constants/responses";
-import type { UploadRejection } from "./multer";
+import { UploadRejection, maxFileSizeBytes } from "./multer";
 
 dotenv.config();
 
@@ -31,10 +31,19 @@ export interface UploadUsage {
 export const getDefaultUploadQuotaBytes = async (): Promise<number> =>
     (await getSettings())?.defaultUploadQuotaBytes ?? defaultUploadQuotaBytes;
 
-export const getUploadQuotaBytes = async (userId: string): Promise<number> => {
-    const user = await getUserUploadQuota(userId);
-    return user?.uploadQuotaBytes ?? (await getDefaultUploadQuotaBytes());
-};
+export const uploadQuotaBytesOf = async (
+    user: { uploadQuotaBytes?: number | null } | null
+): Promise<number> => user?.uploadQuotaBytes ?? (await getDefaultUploadQuotaBytes());
+
+export const getUploadQuotaBytes = async (userId: string): Promise<number> =>
+    uploadQuotaBytesOf(await getUserUploadQuota(userId));
+
+export const toMaxFileSizeBytes = (
+    user: { uploadMaxFileSizeBytes?: number | null } | null
+): number => user?.uploadMaxFileSizeBytes ?? maxFileSizeBytes;
+
+export const getMaxFileSizeBytes = async (userId: string): Promise<number> =>
+    toMaxFileSizeBytes(await getUserUploadQuota(userId));
 
 export const calculateUploadUsage = async (userId: string): Promise<UploadUsage> => {
     const groups = await getUploadUsageByUser(userId);
