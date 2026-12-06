@@ -1,3 +1,4 @@
+import { EventEmitter } from "events";
 import request from "supertest";
 import supertest from "supertest";
 import multer from "multer";
@@ -11,7 +12,10 @@ import os from "os";
 import path from "path";
 import { TestData } from "../constants/testData";
 import { Responses } from "../constants/responses";
+import * as multerHelpers from "../helpers/multer";
 import { fileTooLargeError, maxFileSizeBytes, uploadTooLargeError } from "../helpers/multer";
+import * as settingsDatabase from "../database/settings";
+import { handleUpload } from "../middlewares";
 import { defaultUploadQuotaBytes } from "../helpers/uploadQuota";
 import { ALLOWED_UPLOAD_TYPES, UPLOAD_CATEGORIES } from "../constants/uploads";
 import * as userUploadsDatabase from "../database/userUploads";
@@ -2743,4 +2747,72 @@ describe("Uploads without a stored visibility", (): void => {
             expect(publicResponse.body.pagination.total).toBe(0);
         }
     );
+});
+
+describe("Upload size limit set by the superuser", (): void => {
+    const storedLimitBytes: number = 1000;
+
+    const handleUploadOf = async (contentLength: number) => {
+        const req = {
+            get: (): string => String(contentLength),
+            socket: new EventEmitter()
+        } as unknown as express.Request;
+        const res = {
+            req,
+            headersSent: false,
+            setHeader: jest.fn(),
+            status: jest.fn(),
+            json: jest.fn()
+        } as unknown as express.Response;
+        (res.status as jest.Mock).mockReturnValue(res);
+
+        await handleUpload(req, res, jest.fn());
+
+        return { req, res };
+    };
+
+    beforeEach((): void => {
+        jest.spyOn(settingsDatabase, "getSettings").mockResolvedValue({
+            id: "global",
+            defaultUploadQuotaBytes: null,
+            maxFileSizeBytes: storedLimitBytes
+        });
+    });
+
+    afterEach((): void => {
+        jest.restoreAllMocks();
+    });
+
+    it.each([
+        [maxFileSizeBytes, `${maxFileSizeBytes / 1024 / 1024}`],
+        [1.5 * 1024 * 1024, "1.5"],
+        [10240 * 1024 * 1024, "10240"],
+        [1000000, "0.954"],
+        [1, "0.000000954"]
+    ])("should give a limit of %p bytes as %s MB", (bytes: number, megabytes: string): void => {
+        expect(fileTooLargeError(bytes)).toBe(`The file is larger than the ${megabytes} MB limit.`);
+        expect(uploadTooLargeError(bytes)).toBe(
+            `The upload is larger than the ${megabytes} MB file size limit allows.`
+        );
+    });
+
+    it("should answer a Content-Length over the stored limit at once", async (): Promise<void> => {
+        const { res } = await handleUploadOf(
+            storedLimitBytes + UPLOAD_MULTIPART_OVERHEAD_BYTES + 1
+        );
+
+        expect(res.status).toHaveBeenCalledWith(413);
+        expect(res.json).toHaveBeenCalledWith({ error: uploadTooLargeError(storedLimitBytes) });
+    });
+
+    it("should give the stored limit to the multipart parser", async (): Promise<void> => {
+        const upload: jest.SpyInstance = jest.spyOn(multerHelpers, "upload").mockReturnValue({
+            single: (): express.RequestHandler => jest.fn()
+        } as unknown as multer.Multer);
+
+        const { req } = await handleUploadOf(storedLimitBytes + UPLOAD_MULTIPART_OVERHEAD_BYTES);
+
+        expect(upload).toHaveBeenCalledWith(storedLimitBytes);
+        expect(req.maxFileSizeBytes).toBe(storedLimitBytes);
+    });
 });
