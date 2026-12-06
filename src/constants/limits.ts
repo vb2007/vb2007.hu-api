@@ -73,6 +73,7 @@ export const MFA_RECOVERY_CODES: number = 10;
 export const SECURITY_NOTICES_PER_DAY: number = 10;
 
 export const MAX_SAFE_MEGABYTES: number = Math.floor(Number.MAX_SAFE_INTEGER / (1024 * 1024));
+export const UPLOAD_MAX_FILE_SIZE_BYTES: number = MAX_SAFE_MEGABYTES * 1024 * 1024;
 
 export const PASSKEYS_PER_ACCOUNT: number = 10;
 export const PASSKEY_NAME_MAX_LENGTH: number = 64;

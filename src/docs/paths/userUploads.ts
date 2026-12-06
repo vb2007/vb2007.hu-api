@@ -528,8 +528,8 @@ export const paths: DocsModule["paths"] = {
                 ),
                 "413": errorResponse(
                     "The request or its file is over the size limit, the file would take the caller over their storage quota (checked before its type, so a file of any type gets it), or a JSON body is over its limit.",
-                    uploadTooLargeError,
-                    fileTooLargeError,
+                    uploadTooLargeError(maxFileSizeBytes),
+                    fileTooLargeError(maxFileSizeBytes),
                     Responses.UserUploads.quotaExceeded,
                     Responses.requestTooLarge
                 ),

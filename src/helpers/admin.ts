@@ -1,7 +1,7 @@
 import net from "net";
 import { ObjectId } from "@prisma/orm-mongo/bson";
 
-import { LIST_MAX_LIMIT } from "../constants/limits";
+import { LIST_MAX_LIMIT, UPLOAD_MAX_FILE_SIZE_BYTES } from "../constants/limits";
 import { AdminPasteListOptions, PasteWithOwner } from "../database/pastebin";
 import {
     PendingRegistrationListOptions,
@@ -66,6 +66,12 @@ export const toAdminUser = (
 
 export const isUploadQuota = (value: unknown): value is number | null =>
     value === null || (typeof value === "number" && Number.isSafeInteger(value) && value >= 0);
+
+export const isMaxFileSize = (value: unknown): value is number | null =>
+    value === null ||
+    (Number.isInteger(value) &&
+        (value as number) >= 1 &&
+        (value as number) <= UPLOAD_MAX_FILE_SIZE_BYTES);
 
 export const isRateLimitEmail = (value: unknown): value is string =>
     isNonEmptyString(value) && isNonEmptyString(normalizeEmail(value));

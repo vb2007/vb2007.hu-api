@@ -16,6 +16,7 @@ import {
     UPLOAD_MULTIPART_OVERHEAD_BYTES
 } from "../constants/limits";
 import { Responses } from "../constants/responses";
+import { getSettings } from "../database/settings";
 
 dotenv.config();
 
@@ -30,13 +31,26 @@ export const maxFileSizeBytes: number =
     1024 *
     1024;
 
-export const maxUploadBytes: number = maxFileSizeBytes + UPLOAD_MULTIPART_OVERHEAD_BYTES;
+export const getMaxFileSizeBytes = async (): Promise<number> =>
+    (await getSettings())?.maxFileSizeBytes ?? maxFileSizeBytes;
 
-const maxFileSizeMb: number = maxFileSizeBytes / 1024 / 1024;
+export const maxUploadBytes = (fileSizeBytes: number): number =>
+    fileSizeBytes + UPLOAD_MULTIPART_OVERHEAD_BYTES;
 
-export const fileTooLargeError: string = Responses.UserUploads.fileTooLarge(maxFileSizeMb);
+const megabytes: Intl.NumberFormat = new Intl.NumberFormat("en-US", {
+    maximumFractionDigits: 2,
+    maximumSignificantDigits: 3,
+    roundingPriority: "morePrecision",
+    useGrouping: false
+});
 
-export const uploadTooLargeError: string = Responses.UserUploads.uploadTooLarge(maxFileSizeMb);
+const toMegabytes = (bytes: number): string => megabytes.format(bytes / 1024 / 1024);
+
+export const fileTooLargeError = (fileSizeBytes: number): string =>
+    Responses.UserUploads.fileTooLarge(toMegabytes(fileSizeBytes));
+
+export const uploadTooLargeError = (fileSizeBytes: number): string =>
+    Responses.UserUploads.uploadTooLarge(toMegabytes(fileSizeBytes));
 
 const diskStorage: multer.StorageEngine = multer.diskStorage({
     destination: (req, file, cb) => {
@@ -101,7 +115,7 @@ const storage: multer.StorageEngine = {
         storingUploads.add(req);
         trackUploadInFlight(req);
         file.stream.once("limit", (): void => {
-            rejectUpload(req, 413, fileTooLargeError);
+            rejectUpload(req, 413, fileTooLargeError(req.maxFileSizeBytes));
             // busboy only ends a truncated file at its closing boundary, so multer would read the whole body first
             file.stream.push(null);
         });
@@ -130,8 +144,8 @@ const streamHandler = (req: express.Request, busboy: Writable): void => {
     req.on("data", (chunk: Buffer): void => {
         receivedBytes += chunk.length;
 
-        if (receivedBytes > maxUploadBytes && !rejectedUploads.has(req)) {
-            answerAndClose(req.res, 413, uploadTooLargeError);
+        if (receivedBytes > maxUploadBytes(req.maxFileSizeBytes) && !rejectedUploads.has(req)) {
+            answerAndClose(req.res, 413, uploadTooLargeError(req.maxFileSizeBytes));
         }
     });
     busboy.once("fieldsLimit", (): void => rejectPart(req, "LIMIT_FIELD_COUNT"));
@@ -162,14 +176,15 @@ const streamHandler = (req: express.Request, busboy: Writable): void => {
     req.pipe(busboy);
 };
 
-export const upload: multer.Multer = multer({
-    storage: storage,
-    defParamCharset: "utf8",
-    limits: {
-        fileSize: maxFileSizeBytes,
-        fields: UPLOAD_MAX_FIELDS,
-        files: UPLOAD_MAX_FILES,
-        parts: UPLOAD_MAX_FIELDS + UPLOAD_MAX_FILES
-    },
-    streamHandler
-});
+export const upload = (fileSizeBytes: number): multer.Multer =>
+    multer({
+        storage: storage,
+        defParamCharset: "utf8",
+        limits: {
+            fileSize: fileSizeBytes,
+            fields: UPLOAD_MAX_FIELDS,
+            files: UPLOAD_MAX_FILES,
+            parts: UPLOAD_MAX_FIELDS + UPLOAD_MAX_FILES
+        },
+        streamHandler
+    });

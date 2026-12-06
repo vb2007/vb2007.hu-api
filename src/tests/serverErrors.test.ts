@@ -27,7 +27,8 @@ import * as githubHelpers from "../helpers/github";
 import * as passwordHelpers from "../helpers/password";
 import * as uploadQuota from "../helpers/uploadQuota";
 import * as userUploadsHelpers from "../helpers/userUploads";
-import { upload } from "../helpers/multer";
+import * as multerHelpers from "../helpers/multer";
+import * as settingsDatabase from "../database/settings";
 import { sessionCookie } from "../helpers/session";
 import { newObjectId } from "../helpers/prisma";
 import { hashSessionToken } from "../helpers";
@@ -224,9 +225,14 @@ describe("Server Error Response Tests", (): void => {
         expectGenericServerError(await run(deletePaste, req));
     });
 
+    it("should hide the error of a failing upload size limit lookup", async (): Promise<void> => {
+        jest.spyOn(settingsDatabase, "getSettings").mockRejectedValue(internalError);
+
+        expectGenericServerError(await run(handleUpload, fakeRequest({})));
+    });
+
     it("should hide the error of a failing file upload", async (): Promise<void> => {
-        jest.spyOn(upload, "single").mockReturnValue(((req, res, callback) =>
-            callback(internalError)) as express.RequestHandler);
+        mockUpload(((req, res, callback) => callback(internalError)) as express.RequestHandler);
 
         expectGenericServerError(
             await run(handleUpload, fakeRequest({ socket: new EventEmitter() }))
@@ -235,8 +241,7 @@ describe("Server Error Response Tests", (): void => {
 
     it("should keep the message of a rejected file upload", async (): Promise<void> => {
         const multerError: multer.MulterError = new multer.MulterError("LIMIT_UNEXPECTED_FILE");
-        jest.spyOn(upload, "single").mockReturnValue(((req, res, callback) =>
-            callback(multerError)) as express.RequestHandler);
+        mockUpload(((req, res, callback) => callback(multerError)) as express.RequestHandler);
 
         const res: FakeResponse = await run(
             handleUpload,
@@ -247,6 +252,13 @@ describe("Server Error Response Tests", (): void => {
         expect(res.json).toHaveBeenCalledWith({ error: multerError.message });
     });
 });
+
+const mockUpload = (handler: express.RequestHandler): void => {
+    jest.spyOn(settingsDatabase, "getSettings").mockResolvedValue(null);
+    jest.spyOn(multerHelpers, "upload").mockReturnValue({
+        single: (): express.RequestHandler => handler
+    } as unknown as multer.Multer);
+};
 
 const lookUpUser = (user: object | null): void => {
     jest.spyOn(usersDatabase, "getUserById").mockResolvedValue(user as never);

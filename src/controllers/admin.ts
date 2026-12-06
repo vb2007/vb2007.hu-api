@@ -1,4 +1,5 @@
 import express from "express";
+import { isEmpty, pick } from "lodash";
 
 import {
     countUsers,
@@ -13,7 +14,7 @@ import {
     setUserSuspension,
     setUserUploadQuota
 } from "../database/users";
-import { updateSettings as updateStoredSettings } from "../database/settings";
+import { Settings, updateSettings as updateStoredSettings } from "../database/settings";
 import { deleteUserOauthCodes } from "../database/oauthCodes";
 import {
     findUploads,
@@ -41,6 +42,7 @@ import {
     findInvalidPendingRegistrationListParam,
     findInvalidUserListParam,
     isRateLimitEmail,
+    isMaxFileSize,
     isRateLimitIp,
     isUploadQuota,
     toAdminPaste,
@@ -58,7 +60,7 @@ import { mfaResetPaths } from "../helpers/mfa";
 import { mailSecurityNotice } from "../helpers/securityNotice";
 import { toPastePagination } from "../helpers/pastebin";
 import { isDuplicateKeyError, validateObjectId } from "../helpers/prisma";
-import { maxFileSizeBytes } from "../helpers/multer";
+import { getMaxFileSizeBytes } from "../helpers/multer";
 import {
     findInvalidShortUrlListParam,
     toShortUrlListOptions,
@@ -545,10 +547,14 @@ export const resetUserMfa = async (
     }
 };
 
-const toAdminSettings = async () => ({
-    defaultUploadQuotaBytes: await getDefaultUploadQuotaBytes(),
-    maxFileSizeBytes
-});
+const toAdminSettings = async () => {
+    const [defaultUploadQuotaBytes, maxFileSizeBytes] = await Promise.all([
+        getDefaultUploadQuotaBytes(),
+        getMaxFileSizeBytes()
+    ]);
+
+    return { defaultUploadQuotaBytes, maxFileSizeBytes };
+};
 
 export const getStats = async (
     req: express.Request,
@@ -585,13 +591,27 @@ export const updateSettings = async (
     next: express.NextFunction
 ) => {
     try {
-        const { defaultUploadQuotaBytes } = req.body ?? {};
+        const changes: Partial<Settings> = pick(req.body, [
+            "defaultUploadQuotaBytes",
+            "maxFileSizeBytes"
+        ]);
 
-        if (!isUploadQuota(defaultUploadQuotaBytes)) {
+        if (isEmpty(changes)) {
+            return res.status(400).json({ error: Responses.Admin.noSettingsToUpdate });
+        }
+
+        if (
+            "defaultUploadQuotaBytes" in changes &&
+            !isUploadQuota(changes.defaultUploadQuotaBytes)
+        ) {
             return res.status(400).json({ error: Responses.Admin.invalidDefaultQuota });
         }
 
-        await updateStoredSettings({ defaultUploadQuotaBytes });
+        if ("maxFileSizeBytes" in changes && !isMaxFileSize(changes.maxFileSizeBytes)) {
+            return res.status(400).json({ error: Responses.Admin.invalidMaxFileSize });
+        }
+
+        await updateStoredSettings(changes);
 
         return res.status(200).json({
             message: Responses.Admin.settingsUpdatedSuccess,

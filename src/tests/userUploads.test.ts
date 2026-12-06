@@ -11,7 +11,7 @@ import os from "os";
 import path from "path";
 import { TestData } from "../constants/testData";
 import { Responses } from "../constants/responses";
-import { maxFileSizeBytes } from "../helpers/multer";
+import { fileTooLargeError, maxFileSizeBytes, uploadTooLargeError } from "../helpers/multer";
 import { defaultUploadQuotaBytes } from "../helpers/uploadQuota";
 import { ALLOWED_UPLOAD_TYPES, UPLOAD_CATEGORIES } from "../constants/uploads";
 import * as userUploadsDatabase from "../database/userUploads";
@@ -47,7 +47,6 @@ const testPng: Buffer = Buffer.from(
     "base64"
 );
 
-const maxFileSizeMb: number = maxFileSizeBytes / 1024 / 1024;
 const overLimitBytes: number = 5 * maxFileSizeBytes;
 const settleTimeoutMs: number = 5000;
 const followUpWindowMs: number = 1000;
@@ -629,10 +628,7 @@ describe("User Uploads API Tests", (): void => {
                 .expect("Content-Type", /json/)
                 .expect(413);
 
-            expect(response.body).toHaveProperty(
-                "error",
-                Responses.UserUploads.fileTooLarge(maxFileSizeMb)
-            );
+            expect(response.body).toHaveProperty("error", fileTooLargeError(maxFileSizeBytes));
             expect(listUserUploadDir(userId)).toEqual(filesBefore);
         });
 
@@ -640,13 +636,9 @@ describe("User Uploads API Tests", (): void => {
             [
                 "a Content-Length over the limit",
                 { "Content-Length": String(overLimitBytes) },
-                Responses.UserUploads.uploadTooLarge(maxFileSizeMb)
+                uploadTooLargeError(maxFileSizeBytes)
             ],
-            [
-                "a streamed file passing the limit",
-                {},
-                Responses.UserUploads.fileTooLarge(maxFileSizeMb)
-            ]
+            ["a streamed file passing the limit", {}, fileTooLargeError(maxFileSizeBytes)]
         ])(
             "should answer 413 and close the connection before reading all of %s",
             async (
@@ -859,7 +851,7 @@ describe("User Uploads API Tests", (): void => {
             expect(answer.statuses).toEqual([413]);
             expect(answer.headers).toMatch(/^Connection: close$/im);
             expect(answer.body).toEqual({
-                error: Responses.UserUploads.uploadTooLarge(maxFileSizeMb)
+                error: uploadTooLargeError(maxFileSizeBytes)
             });
             expect(answer.sentBytes).toBeLessThan(overLimitBytes);
         });
@@ -913,7 +905,7 @@ describe("User Uploads API Tests", (): void => {
                 true,
                 String(overLimitBytes),
                 413,
-                Responses.UserUploads.uploadTooLarge(maxFileSizeMb)
+                uploadTooLargeError(maxFileSizeBytes)
             ],
             ["no session", false, String(maxFileSizeBytes), 403, Responses.notLoggedIn]
         ])(
@@ -1013,7 +1005,7 @@ describe("User Uploads API Tests", (): void => {
                 .expect(413);
 
             expect(response.body).toEqual({
-                error: Responses.UserUploads.uploadTooLarge(maxFileSizeMb)
+                error: uploadTooLargeError(maxFileSizeBytes)
             });
             expect(listUserUploadDir(userId)).toEqual(filesBefore);
         });
@@ -2661,7 +2653,7 @@ describe("DELETE /user during an upload", (): void => {
             deletedBeforeTooLarge,
             upload,
             413,
-            Responses.UserUploads.fileTooLarge(maxFileSizeBytes / 1024 / 1024)
+            fileTooLargeError(maxFileSizeBytes)
         );
     });
 
