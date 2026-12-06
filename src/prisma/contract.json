@@ -485,6 +485,13 @@
                   "kind": "scalar"
                 }
               },
+              "uploadMaxFileSizeBytes": {
+                "nullable": true,
+                "type": {
+                  "codecId": "mongo/double@1",
+                  "kind": "scalar"
+                }
+              },
               "uploadQuotaBytes": {
                 "nullable": true,
                 "type": {
@@ -570,6 +577,9 @@
                 },
                 "suspendedAt": {
                   "field": "suspendedAt"
+                },
+                "uploadMaxFileSizeBytes": {
+                  "field": "uploadMaxFileSizeBytes"
                 },
                 "uploadQuotaBytes": {
                   "field": "uploadQuotaBytes"
@@ -1775,6 +1785,12 @@
                         "date"
                       ]
                     },
+                    "uploadMaxFileSizeBytes": {
+                      "bsonType": [
+                        "null",
+                        "double"
+                      ]
+                    },
                     "uploadQuotaBytes": {
                       "bsonType": [
                         "null",
@@ -2493,7 +2509,7 @@
         "kind": "mongo-database"
       }
     },
-    "storageHash": "c77c20f1c06f4f77718debfd684d3320571149e85290f7c5ca00233eebb67a1e"
+    "storageHash": "60c8eca8218a1fd48ecaeaa053440f0319a8698133d659da8b162f1efa696d62"
   },
   "capabilities": {},
   "extensions": {},
