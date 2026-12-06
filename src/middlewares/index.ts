@@ -484,17 +484,7 @@ export const parseJsonBody = (
     });
 };
 
-export const handleUpload = async (
-    req: express.Request,
-    res: express.Response,
-    next: express.NextFunction
-) => {
-    try {
-        req.maxFileSizeBytes = await getMaxFileSizeBytes(get(req, "identity._id"));
-    } catch (error) {
-        return next(error);
-    }
-
+const receiveUpload = (req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (isOverContentLength(req, req.maxFileSizeBytes + UPLOAD_MULTIPART_OVERHEAD_BYTES)) {
         return answerTooLarge(res, Responses.UserUploads.uploadTooLarge(req.maxFileSizeBytes));
     }
@@ -550,6 +540,18 @@ export const handleUpload = async (
         return next(error);
     });
 };
+
+export const handleUpload = (
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction
+) =>
+    getMaxFileSizeBytes(get(req, "identity._id"))
+        .then((maxFileSizeBytes: number): void => {
+            req.maxFileSizeBytes = maxFileSizeBytes;
+            receiveUpload(req, res, next);
+        })
+        .catch(next);
 
 type RequestError = Error & { type?: string; status?: number; expose?: boolean };
 

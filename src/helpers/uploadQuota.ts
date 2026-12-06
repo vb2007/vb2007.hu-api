@@ -32,8 +32,9 @@ export const getUploadQuotaBytes = async (userId: string): Promise<number> => {
     return user?.uploadQuotaBytes ?? defaultUploadQuotaBytes;
 };
 
-export const toMaxFileSizeBytes = (user: { uploadMaxFileSizeBytes?: number | null } | null) =>
-    user?.uploadMaxFileSizeBytes ?? maxFileSizeBytes;
+export const toMaxFileSizeBytes = (
+    user: { uploadMaxFileSizeBytes?: number | null } | null
+): number => user?.uploadMaxFileSizeBytes ?? maxFileSizeBytes;
 
 export const getMaxFileSizeBytes = async (userId: string): Promise<number> =>
     toMaxFileSizeBytes(await getUserUploadQuota(userId));
