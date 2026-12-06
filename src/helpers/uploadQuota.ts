@@ -1,6 +1,7 @@
 import dotenv from "dotenv";
 
 import { UPLOAD_CATEGORIES, UploadCategory } from "../constants/uploads";
+import { getSettings } from "../database/settings";
 import { getUserUploadQuota } from "../database/users";
 import { getUploadUsageByUser } from "../database/userUploads";
 import { parsePositiveInteger } from "./index";
@@ -27,9 +28,12 @@ export interface UploadUsage {
     byCategory: { category: UploadCategory; bytes: number; count: number }[];
 }
 
+export const getDefaultUploadQuotaBytes = async (): Promise<number> =>
+    (await getSettings())?.defaultUploadQuotaBytes ?? defaultUploadQuotaBytes;
+
 export const getUploadQuotaBytes = async (userId: string): Promise<number> => {
     const user = await getUserUploadQuota(userId);
-    return user?.uploadQuotaBytes ?? defaultUploadQuotaBytes;
+    return user?.uploadQuotaBytes ?? (await getDefaultUploadQuotaBytes());
 };
 
 export const calculateUploadUsage = async (userId: string): Promise<UploadUsage> => {

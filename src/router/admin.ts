@@ -17,6 +17,7 @@ import {
     renameUser,
     resetUserMfa,
     revokeUserApiKeys,
+    updateSettings,
     updateUserSuspension,
     updateUserUploadQuota
 } from "../controllers/admin";
@@ -72,6 +73,12 @@ export default (router: express.Router): void => {
         revokeUserApiKeys
     );
     router.get("/admin/stats", isAuthenticatedWith("admin:read"), isSuperuser, getStats);
+    router.patch(
+        "/admin/settings",
+        isAuthenticatedWith("admin:write"),
+        isSuperuser,
+        updateSettings
+    );
     router.delete("/admin/rate-limits", isAuthenticated, isSuperuser, clearRateLimitLockouts);
     router.get("/admin/pastes", isAuthenticatedWith("admin:read"), isSuperuser, listPastes);
     router.get(

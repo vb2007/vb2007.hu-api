@@ -19,7 +19,7 @@ import { isNonEmptyString, isSuperuserEmail, normalizeEmail } from ".";
 import { EmailCodeFailures, areCodeFailuresCounting } from "./emailCodes";
 import { isIntegerInRange, isListQuery } from "./userUploads";
 import { pasteListValidators, toPasteListOptions } from "./pastebin";
-import { UploadUsage, defaultUploadQuotaBytes } from "./uploadQuota";
+import { UploadUsage } from "./uploadQuota";
 
 export interface AdminUser {
     id: string;
@@ -47,7 +47,8 @@ interface AdminUserRecord {
 
 export const toAdminUser = (
     user: AdminUserRecord,
-    usage: Pick<UploadUsage, "usedBytes" | "count">
+    usage: Pick<UploadUsage, "usedBytes" | "count">,
+    defaultQuotaBytes: number
 ): AdminUser => ({
     id: user._id,
     username: user.username,
@@ -58,7 +59,7 @@ export const toAdminUser = (
     uploads: {
         usedBytes: usage.usedBytes,
         count: usage.count,
-        quotaBytes: user.uploadQuotaBytes ?? defaultUploadQuotaBytes,
+        quotaBytes: user.uploadQuotaBytes ?? defaultQuotaBytes,
         hasCustomQuota: user.uploadQuotaBytes != null
     }
 });
