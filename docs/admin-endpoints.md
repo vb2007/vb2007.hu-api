@@ -19,7 +19,7 @@ Superuser-only endpoints for managing users, their upload quotas and file size l
 | `DELETE /admin/users/:id/api-keys` | Revokes every API key of a user |
 | `DELETE /admin/users/:id/mfa` | Turns off every MFA method of a user who lost their second factor, and ends their session |
 | `GET /admin/stats` | Returns the site's totals and upload settings |
-| `PATCH /admin/settings` | Sets or resets the default upload quota |
+| `PATCH /admin/settings` | Sets or resets the default upload quota and the default per-file upload limit |
 | `DELETE /admin/rate-limits` | Clears the rate-limit counters of an e-mail address, a client IP, an OAuth client or several of them, and the address's daily stored counts (wrong codes and mails sent) |
 | `GET /admin/pastes` | Lists every paste with a short preview and its owner |
 | `GET /admin/pending-registrations` | Lists the sign-ups waiting for their code |
@@ -53,7 +53,7 @@ Each user, in `GET /admin/users` and the rename, quota, file size limit and susp
 - `createdAt` falls back to the id's timestamp for users made before the field existed.
 - `suspendedAt` is when the user was suspended, or `null` while they aren't.
 - `quotaBytes` is the user's own quota when `hasCustomQuota` is `true`, otherwise the default quota: the one set through [`PATCH /admin/settings`](#patch-adminsettings), or `UPLOAD_USER_QUOTA_MB` (`10240` MB when unset) while none is.
-- `maxFileSizeBytes` is the largest file one of the user's uploads takes: their own limit when `hasCustomMaxFileSize` is `true`, otherwise the default from `UPLOAD_MAX_FILESIZE`, `100` MB when unset.
+- `maxFileSizeBytes` is the largest file one of the user's uploads takes: their own limit when `hasCustomMaxFileSize` is `true`, otherwise the default limit: the one set through [`PATCH /admin/settings`](#patch-adminsettings), or `UPLOAD_MAX_FILESIZE` (`100` MB when unset) while none is.
 
 ## `GET /admin/users`
 
@@ -180,7 +180,7 @@ JSON body:
 { "message": "Upload file size limit updated successfully.", "user": { "id": "64b7f0c2a1b2c3d4e5f60718", "...": "..." } }
 ```
 
-`user` has the shape above, with the new limit. The limit replaces `UPLOAD_MAX_FILESIZE` for this user, above or below it, from their next upload: `POST /upload` checks the `Content-Length`, the streamed body and the file against it, its `413` messages name it (in MB when it's a whole number of MB, otherwise in bytes), and `GET /uploads/usage` reports it as `maxFileSizeBytes`. Their stored files stay.
+`user` has the shape above, with the new limit. The limit replaces the default limit for this user, above or below it, from their next upload: `POST /upload` checks the `Content-Length`, the streamed body and the file against it, its `413` messages name it (in MB when it's a whole number of MB, otherwise in bytes), and `GET /uploads/usage` reports it as `maxFileSizeBytes`. Their stored files stay.
 
 | Status | `error` | When |
 | --- | --- | --- |
@@ -417,25 +417,28 @@ No parameters.
 - `uploads.total` counts every upload, `public` and `private` those with that visibility (uploads without a stored visibility count as private, like everywhere else), and `storedBytes` is the sum of their file sizes.
 - `pendingRegistrations` counts the sign-ups waiting for their e-mail code whose 24-hour registration hasn't expired yet, even if their 15-minute code has (a new one can still be sent).
 - `settings.defaultUploadQuotaBytes` is the quota of users without their own: the one set through [`PATCH /admin/settings`](#patch-adminsettings), or `UPLOAD_USER_QUOTA_MB` (`10240` MB when unset) while none is.
-- `settings.maxFileSizeBytes` is the largest file one upload takes for users without their own limit, from `UPLOAD_MAX_FILESIZE` (`100` MB when unset).
+- `settings.maxFileSizeBytes` is the largest file one upload takes for users without their own limit: the one set through [`PATCH /admin/settings`](#patch-adminsettings), or `UPLOAD_MAX_FILESIZE` (`100` MB when unset) while none is.
 
 ## `PATCH /admin/settings`
 
-JSON body (unknown fields are ignored):
+JSON body with one or both fields (unknown fields are ignored, a field left out keeps its setting):
 
 | Field | Values |
 | --- | --- |
 | `defaultUploadQuotaBytes` | Integer from `0` up to `9007199254740991` (`Number.MAX_SAFE_INTEGER`) bytes, or `null` to go back to `UPLOAD_USER_QUOTA_MB` |
+| `maxFileSizeBytes` | The default file size limit, for users without their own: integer from `1` up to `9007199254740991` (`Number.MAX_SAFE_INTEGER`) bytes, or `null` to go back to `UPLOAD_MAX_FILESIZE` |
 
 ```json
-{ "message": "Settings updated successfully.", "settings": { "defaultUploadQuotaBytes": 21474836480, "maxFileSizeBytes": 104857600 } }
+{ "message": "Settings updated successfully.", "settings": { "defaultUploadQuotaBytes": 21474836480, "maxFileSizeBytes": 524288000 } }
 ```
 
-`settings` holds the values now in effect, like [`GET /admin/stats`](#get-adminstats). The default quota is stored in the `settings` collection and read on every use, so it applies at once to every user without their own quota. A default below a user's usage is accepted: their files stay, but every new upload answers `413` (or `409` first while the account is at the 10000-upload cap, `UPLOADS_PER_ACCOUNT` in `src/constants/limits.ts`).
+`settings` holds the values now in effect, like [`GET /admin/stats`](#get-adminstats). Both are stored in the `settings` collection and read on every use, so they apply at once: the default quota to every user without their own quota, the default file size limit to every upload that starts afterwards from a user without their own limit (its `413` messages give the new limit), to their `GET /uploads/usage` and to the admin user answers. A default below a user's usage is accepted: their files stay, but every new upload answers `413` (or `409` first while the account is at the 10000-upload cap, `UPLOADS_PER_ACCOUNT` in `src/constants/limits.ts`).
 
 | Status | `error` | When |
 | --- | --- | --- |
-| `400` | `defaultUploadQuotaBytes must be a whole number of bytes from 0, or null to go back to UPLOAD_USER_QUOTA_MB.` | `defaultUploadQuotaBytes` is missing, negative, fractional, too large or not a number (e.g. `"100"`) |
+| `400` | `Nothing to update: send defaultUploadQuotaBytes or maxFileSizeBytes.` | Neither field was sent |
+| `400` | `defaultUploadQuotaBytes must be a whole number of bytes from 0, or null to go back to UPLOAD_USER_QUOTA_MB.` | `defaultUploadQuotaBytes` is negative, fractional, too large or not a number (e.g. `"100"`) |
+| `400` | `maxFileSizeBytes must be a whole number of bytes from 1, or null to go back to UPLOAD_MAX_FILESIZE.` | `maxFileSizeBytes` is below `1`, fractional, too large or not a number. Checked after `defaultUploadQuotaBytes`, and nothing is stored when either is invalid |
 
 ## `DELETE /admin/rate-limits`
 

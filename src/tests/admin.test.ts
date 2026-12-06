@@ -14,8 +14,13 @@ import {
 import { TestData } from "../constants/testData";
 import { Responses } from "../constants/responses";
 import { maxFileSizeBytes } from "../helpers/multer";
-import { defaultUploadQuotaBytes, getDefaultUploadQuotaBytes } from "../helpers/uploadQuota";
+import {
+    defaultUploadQuotaBytes,
+    getUploadDefaults,
+    maxFileSizeBytesOf
+} from "../helpers/uploadQuota";
 import { AdminUser, toAdminShortUrl, toAdminUser, toUploadTotals } from "../helpers/admin";
+import { updateSettings as updateSettingsHandler } from "../controllers/admin";
 import { verifyRegistration as verifyRegistrationHandler } from "../controllers/authentication";
 import * as usersDatabase from "../database/users";
 import * as settingsDatabase from "../database/settings";
@@ -433,20 +438,25 @@ describe("Admin API Tests", (): void => {
             const adminUser: AdminUser = toAdminUser(
                 { _id: id, username: "legacy", email: testEmailOf("legacy") },
                 { usedBytes: 0, count: 0 },
-                defaultUploadQuotaBytes
+                { defaultUploadQuotaBytes, maxFileSizeBytes }
             );
 
             expect(adminUser.createdAt).toBe(new ObjectId(id).getTimestamp().toISOString());
         });
 
-        it("should give a user without their own quota the default quota passed in", (): void => {
+        it("should give a user without their own limits the defaults passed in", (): void => {
             const adminUser: AdminUser = toAdminUser(
                 { _id: newObjectId(), username: "plain", email: testEmailOf("plain") },
                 { usedBytes: 0, count: 0 },
-                1024
+                { defaultUploadQuotaBytes: 1024, maxFileSizeBytes: 2048 }
             );
 
-            expect(adminUser.uploads).toMatchObject({ quotaBytes: 1024, hasCustomQuota: false });
+            expect(adminUser.uploads).toMatchObject({
+                quotaBytes: 1024,
+                hasCustomQuota: false,
+                maxFileSizeBytes: 2048,
+                hasCustomMaxFileSize: false
+            });
         });
     });
 
@@ -2779,36 +2789,76 @@ describe("Admin API Tests", (): void => {
             settingsUser = await createTestUser("conf");
         });
 
-        it("should reject the request when not authenticated", async (): Promise<void> => {
-            const response: supertest.Response = await request(TestData.apiURL)
-                .patch("/admin/settings")
-                .send({ defaultUploadQuotaBytes })
-                .expect(403);
+        const settingBodies: object[] = [{ defaultUploadQuotaBytes }, { maxFileSizeBytes }];
 
-            expect(response.body).toEqual({ error: Responses.notLoggedIn });
-        });
+        it.each(settingBodies)(
+            "should reject %p when not authenticated",
+            async (body: object): Promise<void> => {
+                const response: supertest.Response = await request(TestData.apiURL)
+                    .patch("/admin/settings")
+                    .send(body)
+                    .expect(403);
 
-        it("should reject a user who isn't the superuser", async (): Promise<void> => {
-            const response: supertest.Response = await updateSettings(
-                { defaultUploadQuotaBytes },
-                settingsUser.cookie
-            ).expect(403);
+                expect(response.body).toEqual({ error: Responses.notLoggedIn });
+            }
+        );
 
-            expect(response.body).toEqual({ error: Responses.notAuthorized });
-        });
+        it.each(settingBodies)(
+            "should reject %p from a user who isn't the superuser",
+            async (body: object): Promise<void> => {
+                const response: supertest.Response = await updateSettings(
+                    body,
+                    settingsUser.cookie
+                ).expect(403);
+
+                expect(response.body).toEqual({ error: Responses.notAuthorized });
+            }
+        );
 
         it.each([
             ["a negative", { defaultUploadQuotaBytes: -1 }],
             ["a fractional", { defaultUploadQuotaBytes: 1.5 }],
             ["a string", { defaultUploadQuotaBytes: "1024" }],
             ["an unsafe", { defaultUploadQuotaBytes: Number.MAX_SAFE_INTEGER + 1 }],
-            ["a missing", {}]
+            [
+                "a valid file size limit with an invalid",
+                { defaultUploadQuotaBytes: -1, maxFileSizeBytes }
+            ]
         ])("should return 400 for %s default quota", async (_: string, body: object) => {
             const response: supertest.Response = await updateSettings(body)
                 .expect("Content-Type", /json/)
                 .expect(400);
 
             expect(response.body).toEqual({ error: Responses.Admin.invalidDefaultQuota });
+        });
+
+        it.each([
+            ["a zero", { maxFileSizeBytes: 0 }],
+            ["a negative", { maxFileSizeBytes: -1 }],
+            ["a fractional", { maxFileSizeBytes: 1.5 }],
+            ["a string", { maxFileSizeBytes: "1024" }],
+            ["an unsafe", { maxFileSizeBytes: Number.MAX_SAFE_INTEGER + 1 }],
+            [
+                "a valid default quota with an invalid",
+                { defaultUploadQuotaBytes, maxFileSizeBytes: 0 }
+            ]
+        ])("should return 400 for %s file size limit", async (_: string, body: object) => {
+            const response: supertest.Response = await updateSettings(body)
+                .expect("Content-Type", /json/)
+                .expect(400);
+
+            expect(response.body).toEqual({ error: Responses.Admin.invalidDefaultMaxFileSize });
+        });
+
+        it.each([
+            ["an empty body", {}],
+            ["only unknown fields", { maxFileSize: maxFileSizeBytes }]
+        ])("should return 400 for %s", async (_: string, body: object) => {
+            const response: supertest.Response = await updateSettings(body)
+                .expect("Content-Type", /json/)
+                .expect(400);
+
+            expect(response.body).toEqual({ error: Responses.Admin.noSettingsToUpdate });
         });
 
         it("should go back to the UPLOAD_USER_QUOTA_MB default with null", async (): Promise<void> => {
@@ -2821,18 +2871,91 @@ describe("Admin API Tests", (): void => {
         });
 
         it.each([
-            [1024, 1024],
-            [0, 0],
-            [null, defaultUploadQuotaBytes]
+            ["the UPLOAD_MAX_FILESIZE limit", { maxFileSizeBytes: null }],
+            ["both defaults", { defaultUploadQuotaBytes: null, maxFileSizeBytes: null }]
+        ])("should go back to %s with null", async (_: string, body: object) => {
+            const response: supertest.Response = await updateSettings(body)
+                .expect("Content-Type", /json/)
+                .expect(200);
+
+            expect(response.body).toEqual(expectedSettings);
+            expect(await statsSettings()).toEqual(expectedSettings.settings);
+        });
+
+        it.each([
+            [{ maxFileSizeBytes: null }, { maxFileSizeBytes: null }],
+            [{ defaultUploadQuotaBytes: null, other: 1 }, { defaultUploadQuotaBytes: null }]
         ])(
-            "should make a stored default of %p an effective default of %p",
-            async (stored: number | null, effective: number): Promise<void> => {
+            "should store only the settings sent in %p",
+            async (body: object, changes: object): Promise<void> => {
+                const updateStoredSettings: jest.SpyInstance = jest
+                    .spyOn(settingsDatabase, "updateSettings")
+                    .mockResolvedValue(undefined);
                 const getSettings: jest.SpyInstance = jest
                     .spyOn(settingsDatabase, "getSettings")
-                    .mockResolvedValue({ id: "global", defaultUploadQuotaBytes: stored });
+                    .mockResolvedValue(null);
+                const res = { status: jest.fn(), json: jest.fn() } as unknown as express.Response;
+                (res.status as jest.Mock).mockReturnValue(res);
 
                 try {
-                    expect(await getDefaultUploadQuotaBytes()).toBe(effective);
+                    await updateSettingsHandler({ body } as express.Request, res, jest.fn());
+
+                    expect(updateStoredSettings.mock.calls).toStrictEqual([[changes]]);
+                    expect(res.status).toHaveBeenCalledWith(200);
+                } finally {
+                    updateStoredSettings.mockRestore();
+                    getSettings.mockRestore();
+                }
+            }
+        );
+
+        it.each([
+            [
+                { defaultUploadQuotaBytes: 1024, maxFileSizeBytes: 2048 },
+                { defaultUploadQuotaBytes: 1024, maxFileSizeBytes: 2048 }
+            ],
+            [
+                { defaultUploadQuotaBytes: 0, maxFileSizeBytes: null },
+                { defaultUploadQuotaBytes: 0, maxFileSizeBytes }
+            ],
+            [
+                { defaultUploadQuotaBytes: null, maxFileSizeBytes: null },
+                { defaultUploadQuotaBytes, maxFileSizeBytes }
+            ]
+        ])(
+            "should make the stored defaults %p the effective defaults %p",
+            async (stored: object, effective: object): Promise<void> => {
+                const getSettings: jest.SpyInstance = jest
+                    .spyOn(settingsDatabase, "getSettings")
+                    .mockResolvedValue({ id: "global", ...stored } as never);
+
+                try {
+                    expect(await getUploadDefaults()).toEqual(effective);
+                    expect(getSettings).toHaveBeenCalledTimes(1);
+                } finally {
+                    getSettings.mockRestore();
+                }
+            }
+        );
+
+        it.each([
+            [null, 2048],
+            [4096, 4096]
+        ])(
+            "should give a user whose own file size limit is %p a limit of %p over a stored default",
+            async (own: number | null, effective: number): Promise<void> => {
+                const getSettings: jest.SpyInstance = jest
+                    .spyOn(settingsDatabase, "getSettings")
+                    .mockResolvedValue({
+                        id: "global",
+                        defaultUploadQuotaBytes: null,
+                        maxFileSizeBytes: 2048
+                    });
+
+                try {
+                    expect(await maxFileSizeBytesOf({ uploadMaxFileSizeBytes: own })).toBe(
+                        effective
+                    );
                 } finally {
                     getSettings.mockRestore();
                 }

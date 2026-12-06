@@ -8,6 +8,7 @@ const settingsId: string = "global";
 
 export interface Settings {
     defaultUploadQuotaBytes: number | null;
+    maxFileSizeBytes: number | null;
 }
 
 export const getSettings = () => db.orm.settings.where({ id: settingsId }).first();

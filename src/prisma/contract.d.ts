@@ -23,7 +23,7 @@ import type {
 } from '@prisma/orm-mongo/contract/types';
 
 export type StorageHash =
-  StorageHashBase<'008181b9a939db60853b0bcd967e007fdfc46866750e119fd9dea6d75dfaa9bd'>;
+  StorageHashBase<'3858a508cc9aa42bf65f9f8d79c1b925d04aedbdbfd2dabdaff57c0e33788b5b'>;
 export type ExecutionHash = ExecutionHashBase<string>;
 export type ProfileHash =
   ProfileHashBase<'251b3ce23f6c9f561892e7c1af9d2cc941a13d64ba1aa7226b90036b09568cc3'>;
@@ -129,6 +129,7 @@ export namespace Models {
   export type unbound_Setting = {
     defaultUploadQuotaBytes: FieldOutputTypes['__unbound__']['Setting']['defaultUploadQuotaBytes'];
     id: FieldOutputTypes['__unbound__']['Setting']['id'];
+    maxFileSizeBytes: FieldOutputTypes['__unbound__']['Setting']['maxFileSizeBytes'];
     readonly [RelationKeys]?: never;
   };
   export type unbound_ShortUrl = {
@@ -395,6 +396,7 @@ type ContractBase = Omit<
                     readonly defaultUploadQuotaBytes: {
                       readonly bsonType: readonly ['null', 'double'];
                     };
+                    readonly maxFileSizeBytes: { readonly bsonType: readonly ['null', 'double'] };
                   };
                   readonly required: readonly ['_id'];
                 };
@@ -1559,6 +1561,10 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/string@1' };
               };
+              readonly maxFileSizeBytes: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/double@1' };
+              };
             };
             readonly relations: Record<string, never>;
             readonly storage: {
@@ -1566,6 +1572,7 @@ type ContractBase = Omit<
               readonly fields: {
                 readonly defaultUploadQuotaBytes: { readonly field: 'defaultUploadQuotaBytes' };
                 readonly id: { readonly field: '_id' };
+                readonly maxFileSizeBytes: { readonly field: 'maxFileSizeBytes' };
               };
             };
           };

@@ -200,6 +200,7 @@ model OauthCode {
 model Setting {
   id                      String  @id @map("_id")
   defaultUploadQuotaBytes Double?
+  maxFileSizeBytes        Double?
   @@map("settings")
 }
 

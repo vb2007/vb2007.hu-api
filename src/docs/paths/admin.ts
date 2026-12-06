@@ -267,7 +267,7 @@ export const components: DocsModule["components"] = {
                             type: "integer",
                             minimum: 1,
                             description:
-                                "The largest file one of the user's uploads takes: their own limit when `hasCustomMaxFileSize` is `true`, otherwise the default from `UPLOAD_MAX_FILESIZE`."
+                                "The largest file one of the user's uploads takes: their own limit when `hasCustomMaxFileSize` is `true`, otherwise the default limit: the one set through `PATCH /admin/settings`, or `UPLOAD_MAX_FILESIZE` while none is."
                         },
                         hasCustomMaxFileSize: { type: "boolean" }
                     }
@@ -343,8 +343,9 @@ export const components: DocsModule["components"] = {
                 },
                 maxFileSizeBytes: {
                     type: "integer",
+                    minimum: 1,
                     description:
-                        "The largest file one upload takes for users without their own limit, from `UPLOAD_MAX_FILESIZE`."
+                        "The largest file one upload takes for users without their own limit: the one set through `PATCH /admin/settings`, or `UPLOAD_MAX_FILESIZE` while none is."
                 }
             },
             example: exampleSettings
@@ -549,7 +550,7 @@ export const paths: DocsModule["paths"] = {
         patch: adminOperation("admin:write", {
             summary: "Set a user's upload file size limit",
             description:
-                "Sets the largest file one of the user's uploads takes, or resets it to the default from `UPLOAD_MAX_FILESIZE` with `null`. It replaces the default either way, above or below it. It applies from the user's next upload: their stored files stay, and an upload already running keeps the limit it started with.",
+                "Sets the largest file one of the user's uploads takes, or resets it to the default limit with `null` (the one set through `PATCH /admin/settings`, or `UPLOAD_MAX_FILESIZE` while none is). It replaces the default either way, above or below it. It applies from the user's next upload: their stored files stay, and an upload already running keeps the limit it started with.",
             requestBody: jsonBody(
                 {
                     type: "object",
@@ -1032,21 +1033,30 @@ export const paths: DocsModule["paths"] = {
         patch: adminOperation("admin:write", {
             summary: "Change the site settings",
             description:
-                "Sets the default upload quota, the quota of every user without their own, or resets it to `UPLOAD_USER_QUOTA_MB` with `null`. It applies at once to every such user's next upload, `GET /uploads/usage` and the admin user answers. A default below a user's usage is accepted: their files stay, but every new upload answers `413` (or `409` first while the account is at the upload cap). Unknown fields are ignored.",
+                "Sets the default upload quota, the quota of every user without their own, and the default file size limit, the largest file one upload takes for every user without their own, or resets either to its environment variable with `null`. Send one or both: a setting left out stays as it is. Each is stored and read on every use, so it applies at once: the default quota to every such user's next upload, `GET /uploads/usage` and the admin user answers, the default file size limit to every such user's upload that starts afterwards, their `GET /uploads/usage` and the admin user answers. Both show in `GET /admin/stats`. A default below a user's usage is accepted: their files stay, but every new upload answers `413` (or `409` first while the account is at the upload cap). Unknown fields are ignored.",
             requestBody: jsonBody(
                 {
                     type: "object",
-                    required: ["defaultUploadQuotaBytes"],
+                    anyOf: [
+                        { required: ["defaultUploadQuotaBytes"] },
+                        { required: ["maxFileSizeBytes"] }
+                    ],
                     properties: {
                         defaultUploadQuotaBytes: nullable("integer", {
                             minimum: 0,
                             maximum: Number.MAX_SAFE_INTEGER,
                             description:
                                 "The default quota in bytes, or `null` to go back to `UPLOAD_USER_QUOTA_MB`."
+                        }),
+                        maxFileSizeBytes: nullable("integer", {
+                            minimum: 1,
+                            maximum: Number.MAX_SAFE_INTEGER,
+                            description:
+                                "The default limit in bytes, the largest file one upload takes for users without their own limit, or `null` to go back to `UPLOAD_MAX_FILESIZE`."
                         })
                     }
                 },
-                { defaultUploadQuotaBytes: 21474836480 }
+                { defaultUploadQuotaBytes: 21474836480, maxFileSizeBytes: 524288000 }
             ),
             responses: {
                 "200": json(
@@ -1061,13 +1071,18 @@ export const paths: DocsModule["paths"] = {
                     },
                     {
                         message: Responses.Admin.settingsUpdatedSuccess,
-                        settings: { ...exampleSettings, defaultUploadQuotaBytes: 21474836480 }
+                        settings: {
+                            defaultUploadQuotaBytes: 21474836480,
+                            maxFileSizeBytes: 524288000
+                        }
                     }
                 ),
                 "400": errorResponse(
-                    'Invalid JSON, or `defaultUploadQuotaBytes` missing, negative, fractional, too large or not a number (e.g. `"100"`).',
+                    'Invalid JSON, neither setting sent, `defaultUploadQuotaBytes` negative, fractional, too large or not a number (e.g. `"100"`), or `maxFileSizeBytes` below 1, fractional, too large or not a number. The default quota is checked first, and nothing is stored when either is invalid.',
                     Responses.invalidJson,
-                    Responses.Admin.invalidDefaultQuota
+                    Responses.Admin.noSettingsToUpdate,
+                    Responses.Admin.invalidDefaultQuota,
+                    Responses.Admin.invalidDefaultMaxFileSize
                 ),
                 "413": requestTooLarge
             }
