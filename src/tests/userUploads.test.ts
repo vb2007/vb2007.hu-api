@@ -1149,6 +1149,14 @@ describe("User Uploads API Tests", (): void => {
             await expectStored(testPng, "image", "image/png", ".png");
         });
 
+        it("should store an MPEG Layer III file as .mp3", async (): Promise<void> => {
+            const frame: Buffer = Buffer.concat([
+                Buffer.from([0xff, 0xfb, 0x90, 0x00]),
+                Buffer.alloc(413)
+            ]);
+            await expectStored(Buffer.concat([frame, frame]), "song.mp3", "audio/mpeg", ".mp3");
+        });
+
         it("should accept a UTF-8 .md file as text/markdown", async (): Promise<void> => {
             const markdown: Buffer = Buffer.from("# Title\n\nÁrvíztűrő tükörfúrógép\n");
             await expectStored(markdown, "notes.md", "text/markdown", ".md");
@@ -1184,6 +1192,14 @@ describe("User Uploads API Tests", (): void => {
         it("should reject a .txt file that isn't valid UTF-8", async (): Promise<void> => {
             const invalidUtf8: Buffer = Buffer.from([0x68, 0x69, 0xff, 0xfe]);
             await expectUnsupported(invalidUtf8, "notes.txt", "text/plain");
+        });
+
+        it("should reject a UTF-16 .txt file instead of storing it as .mp3", async (): Promise<void> => {
+            const utf16: Buffer = Buffer.concat([
+                Buffer.from([0xff, 0xfe]),
+                Buffer.from("plain text\n", "utf16le")
+            ]);
+            await expectUnsupported(utf16, "notes.txt", "text/plain");
         });
 
         it("should reject a .txt file with NUL bytes", async (): Promise<void> => {
