@@ -35,7 +35,7 @@ Every route answers:
 
 ## Users
 
-Each user, in `GET /admin/users` and the rename, quota and suspension responses, looks like this:
+Each user, in `GET /admin/users` and the rename, quota, file size limit and suspension responses, looks like this:
 
 ```json
 {
