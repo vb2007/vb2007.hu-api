@@ -27,10 +27,11 @@ export interface UploadUsage {
     byCategory: { category: UploadCategory; bytes: number; count: number }[];
 }
 
-export const getUploadQuotaBytes = async (userId: string): Promise<number> => {
-    const user = await getUserUploadQuota(userId);
-    return user?.uploadQuotaBytes ?? defaultUploadQuotaBytes;
-};
+export const toUploadQuotaBytes = (user: { uploadQuotaBytes?: number | null } | null): number =>
+    user?.uploadQuotaBytes ?? defaultUploadQuotaBytes;
+
+export const getUploadQuotaBytes = async (userId: string): Promise<number> =>
+    toUploadQuotaBytes(await getUserUploadQuota(userId));
 
 export const toMaxFileSizeBytes = (
     user: { uploadMaxFileSizeBytes?: number | null } | null
