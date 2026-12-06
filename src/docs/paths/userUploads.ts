@@ -140,7 +140,7 @@ export const components: DocsModule["components"] = {
                 quotaBytes: {
                     type: "integer",
                     minimum: 0,
-                    description: `The account's storage quota: ${defaultUploadQuotaBytes} bytes unless another quota was set for the account.`
+                    description: `The account's storage quota: the default quota (${defaultUploadQuotaBytes} bytes from \`UPLOAD_USER_QUOTA_MB\` unless the superuser changed it), unless another quota was set for the account.`
                 },
                 count: { type: "integer", minimum: 0, description: "The number of uploads." },
                 maxCount: {
