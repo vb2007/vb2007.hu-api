@@ -11,6 +11,7 @@ import {
     renameUser as renameStoredUser,
     revokeUserSession,
     setUserSuspension,
+    setUserUploadMaxFileSize,
     setUserUploadQuota
 } from "../database/users";
 import { deleteUserOauthCodes } from "../database/oauthCodes";
@@ -40,6 +41,7 @@ import {
     findInvalidPendingRegistrationListParam,
     findInvalidUserListParam,
     isRateLimitEmail,
+    isMaxFileSize,
     isRateLimitIp,
     isUploadQuota,
     toAdminPaste,
@@ -178,6 +180,45 @@ export const updateUserUploadQuota = async (
         return res
             .status(200)
             .json({ message: Responses.Admin.quotaUpdatedSuccess, user: toAdminUser(user, usage) });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+export const updateUserUploadMaxFileSize = async (
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction
+) => {
+    try {
+        const { id } = req.params;
+
+        if (!validateObjectId(id, res)) {
+            return;
+        }
+
+        if (!(await getUserUploadQuota(id))) {
+            return res.status(404).json({ error: Responses.Admin.userNotFound });
+        }
+
+        const { maxFileSizeBytes } = req.body ?? {};
+
+        if (!isMaxFileSize(maxFileSizeBytes)) {
+            return res.status(400).json({ error: Responses.Admin.invalidMaxFileSize });
+        }
+
+        await setUserUploadMaxFileSize(id, maxFileSizeBytes);
+
+        const [user, usage] = await Promise.all([getUserUploadQuota(id), calculateUploadUsage(id)]);
+
+        if (!user) {
+            return res.status(404).json({ error: Responses.Admin.userNotFound });
+        }
+
+        return res.status(200).json({
+            message: Responses.Admin.maxFileSizeUpdatedSuccess,
+            user: toAdminUser(user, usage)
+        });
     } catch (error) {
         return next(error);
     }
