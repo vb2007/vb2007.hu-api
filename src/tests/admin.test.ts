@@ -8,15 +8,22 @@ import {
     EMAIL_CODE_MAX_ATTEMPTS,
     EMAIL_CODE_RESEND_SECONDS,
     FAILED_ATTEMPTS_PER_ACCOUNT,
-    PASTE_PREVIEW_LENGTH
+    PASTE_PREVIEW_LENGTH,
+    UPLOAD_MULTIPART_OVERHEAD_BYTES
 } from "../constants/limits";
 import { TestData } from "../constants/testData";
 import { Responses } from "../constants/responses";
 import { maxFileSizeBytes } from "../helpers/multer";
-import { defaultUploadQuotaBytes } from "../helpers/uploadQuota";
+import {
+    defaultUploadQuotaBytes,
+    getUploadDefaults,
+    maxFileSizeBytesOf
+} from "../helpers/uploadQuota";
 import { AdminUser, toAdminShortUrl, toAdminUser, toUploadTotals } from "../helpers/admin";
+import { updateSettings as updateSettingsHandler } from "../controllers/admin";
 import { verifyRegistration as verifyRegistrationHandler } from "../controllers/authentication";
 import * as usersDatabase from "../database/users";
+import * as settingsDatabase from "../database/settings";
 import { ObjectId } from "@prisma/orm-mongo/bson";
 import { MongoExistsExpr, MongoFieldFilter } from "@prisma/orm-mongo/query-ast/execution";
 import { db } from "../prisma/db";
@@ -68,6 +75,7 @@ import {
     isStored
 } from "./helpers/testUsers";
 import { runRequestReset } from "./helpers/passwordReset";
+import { OverLimitAnswer, sendOverLimitBody } from "./helpers/overLimitBody";
 import { runResendRegistration } from "./helpers/emailHandlers";
 
 const testPng: Buffer = Buffer.from(
@@ -109,7 +117,9 @@ const expectedAdminUser = (
         usedBytes,
         count,
         quotaBytes: defaultUploadQuotaBytes,
-        hasCustomQuota: false
+        hasCustomQuota: false,
+        maxFileSizeBytes,
+        hasCustomMaxFileSize: false
     }
 });
 
@@ -197,7 +207,7 @@ describe("Admin API Tests", (): void => {
                 }
 
                 expect(JSON.stringify(response.body)).not.toMatch(
-                    /authentication|password|salt|sessionToken|uploadQuotaBytes/
+                    /authentication|password|salt|sessionToken|uploadQuotaBytes|uploadMaxFileSizeBytes/
                 );
             }
         });
@@ -427,10 +437,26 @@ describe("Admin API Tests", (): void => {
 
             const adminUser: AdminUser = toAdminUser(
                 { _id: id, username: "legacy", email: testEmailOf("legacy") },
-                { usedBytes: 0, count: 0 }
+                { usedBytes: 0, count: 0 },
+                { defaultUploadQuotaBytes, maxFileSizeBytes }
             );
 
             expect(adminUser.createdAt).toBe(new ObjectId(id).getTimestamp().toISOString());
+        });
+
+        it("should give a user without their own limits the defaults passed in", (): void => {
+            const adminUser: AdminUser = toAdminUser(
+                { _id: newObjectId(), username: "plain", email: testEmailOf("plain") },
+                { usedBytes: 0, count: 0 },
+                { defaultUploadQuotaBytes: 1024, maxFileSizeBytes: 2048 }
+            );
+
+            expect(adminUser.uploads).toMatchObject({
+                quotaBytes: 1024,
+                hasCustomQuota: false,
+                maxFileSizeBytes: 2048,
+                hasCustomMaxFileSize: false
+            });
         });
     });
 
@@ -638,7 +664,9 @@ describe("Admin API Tests", (): void => {
 
                 expect(Object.keys(response.body.user.uploads).sort()).toEqual([
                     "count",
+                    "hasCustomMaxFileSize",
                     "hasCustomQuota",
+                    "maxFileSizeBytes",
                     "quotaBytes",
                     "usedBytes"
                 ]);
@@ -687,7 +715,9 @@ describe("Admin API Tests", (): void => {
                     usedBytes: testPng.length,
                     count: 1,
                     quotaBytes,
-                    hasCustomQuota
+                    hasCustomQuota,
+                    maxFileSizeBytes,
+                    hasCustomMaxFileSize: false
                 }
             }
         });
@@ -796,6 +826,238 @@ describe("Admin API Tests", (): void => {
 
             expect(response.body).toEqual(expectedUpdate(defaultUploadQuotaBytes, false));
             expect(await ownQuotaBytes(quotaUser.cookie)).toBe(defaultUploadQuotaBytes);
+        });
+    });
+
+    describe("PATCH /admin/users/:id/upload-max-file-size", (): void => {
+        const smallLimitBytes: number = 1000;
+        const raisedLimitBytes: number = maxFileSizeBytes + 1024;
+        const filePartHead: string =
+            '--xyz\r\nContent-Disposition: form-data; name="file"; filename="a.txt"\r\n\r\n';
+        const fieldPartHead: string =
+            '--xyz\r\nContent-Disposition: form-data; name="visibility"\r\n\r\n';
+        let limitUser: TestUser;
+
+        const updateMaxFileSize = (
+            id: string,
+            body: object,
+            cookie: string = TestData.superuser.cookie
+        ): supertest.Test =>
+            request(TestData.apiURL)
+                .patch(`/admin/users/${id}/upload-max-file-size`)
+                .set("Cookie", cookie)
+                .send(body);
+
+        const ownMaxFileSizeBytes = async (): Promise<number> =>
+            (
+                await request(TestData.apiURL)
+                    .get("/uploads/usage")
+                    .set("Cookie", limitUser.cookie)
+                    .expect(200)
+            ).body.maxFileSizeBytes;
+
+        const uploadText = (size: number): supertest.Test =>
+            request(TestData.apiURL)
+                .post("/upload")
+                .set("Cookie", limitUser.cookie)
+                .attach("file", Buffer.alloc(size, "a"), "limit.txt");
+
+        const expectedUpdate = (
+            usedBytes: number,
+            count: number,
+            limitBytes: number,
+            hasCustomMaxFileSize: boolean
+        ) => {
+            const expected = expectedAdminUser(limitUser, usedBytes, count);
+
+            return {
+                message: Responses.Admin.maxFileSizeUpdatedSuccess,
+                user: {
+                    ...expected,
+                    uploads: {
+                        ...expected.uploads,
+                        maxFileSizeBytes: limitBytes,
+                        hasCustomMaxFileSize
+                    }
+                }
+            };
+        };
+
+        beforeAll(async (): Promise<void> => {
+            limitUser = await createTestUser("fsize");
+        });
+
+        it("should reject a user who isn't the superuser", async (): Promise<void> => {
+            const response: supertest.Response = await updateMaxFileSize(
+                limitUser.id,
+                { maxFileSizeBytes: smallLimitBytes },
+                limitUser.cookie
+            ).expect(403);
+
+            expect(response.body).toHaveProperty("error", Responses.notAuthorized);
+            expect(await ownMaxFileSizeBytes()).toBe(maxFileSizeBytes);
+        });
+
+        it("should return 400 for an invalid id", async (): Promise<void> => {
+            const response: supertest.Response = await updateMaxFileSize("invalid-id", {
+                maxFileSizeBytes: smallLimitBytes
+            }).expect(400);
+
+            expect(response.body).toEqual({ error: Responses.Database.invalidIdFormat });
+        });
+
+        it("should return 404 for an unknown user", async (): Promise<void> => {
+            const response: supertest.Response = await updateMaxFileSize(newObjectId(), {
+                maxFileSizeBytes: smallLimitBytes
+            }).expect(404);
+
+            expect(response.body).toEqual({ error: Responses.Admin.userNotFound });
+        });
+
+        it.each([
+            ["a zero", { maxFileSizeBytes: 0 }],
+            ["a negative", { maxFileSizeBytes: -1 }],
+            ["a fractional", { maxFileSizeBytes: 1.5 }],
+            ["a string", { maxFileSizeBytes: "1024" }],
+            ["a boolean", { maxFileSizeBytes: true }],
+            ["an unsafe", { maxFileSizeBytes: Number.MAX_SAFE_INTEGER + 1 }],
+            ["a missing", {}]
+        ])("should return 400 for %s limit", async (_: string, body: object) => {
+            const response: supertest.Response = await updateMaxFileSize(limitUser.id, body)
+                .expect("Content-Type", /json/)
+                .expect(400);
+
+            expect(response.body).toEqual({ error: Responses.Admin.invalidMaxFileSize });
+            expect(await ownMaxFileSizeBytes()).toBe(maxFileSizeBytes);
+        });
+
+        it("should set a limit below the default", async (): Promise<void> => {
+            const response: supertest.Response = await updateMaxFileSize(limitUser.id, {
+                maxFileSizeBytes: smallLimitBytes
+            })
+                .expect("Content-Type", /json/)
+                .expect(200);
+
+            expect(response.body).toEqual(expectedUpdate(0, 0, smallLimitBytes, true));
+            expect(await ownMaxFileSizeBytes()).toBe(smallLimitBytes);
+
+            const detailsResponse: supertest.Response = await request(TestData.apiURL)
+                .get(`/admin/users/${limitUser.id}`)
+                .set("Cookie", TestData.superuser.cookie)
+                .expect(200);
+
+            expect(detailsResponse.body.user.uploads).toEqual(
+                expectedUpdate(0, 0, smallLimitBytes, true).user.uploads
+            );
+
+            const listResponse: supertest.Response = await request(TestData.apiURL)
+                .get("/admin/users")
+                .query({ q: limitUser.username })
+                .set("Cookie", TestData.superuser.cookie)
+                .expect(200);
+
+            expect(listResponse.body.users).toEqual([
+                expectedUpdate(0, 0, smallLimitBytes, true).user
+            ]);
+        });
+
+        it("should answer 413 at once to a Content-Length over the user's limit", async (): Promise<void> => {
+            const contentLength: number = smallLimitBytes + UPLOAD_MULTIPART_OVERHEAD_BYTES + 1;
+
+            const answer: OverLimitAnswer = await sendOverLimitBody(
+                "/upload",
+                {
+                    Cookie: limitUser.cookie,
+                    "Content-Type": "multipart/form-data; boundary=xyz",
+                    "Content-Length": String(contentLength),
+                    Expect: "100-continue"
+                },
+                filePartHead,
+                contentLength
+            );
+
+            expect(answer.statuses).toEqual([413]);
+            expect(answer.body).toEqual({
+                error: "The upload is larger than the 1000 byte file size limit allows."
+            });
+            expect(answer.sentBytes).toBe(0);
+        });
+
+        it("should answer 413 once a streamed body passes the user's limit", async (): Promise<void> => {
+            const totalBytes: number = 5 * maxFileSizeBytes;
+
+            const answer: OverLimitAnswer = await sendOverLimitBody(
+                "/upload",
+                { Cookie: limitUser.cookie, "Content-Type": "multipart/form-data; boundary=xyz" },
+                fieldPartHead,
+                totalBytes
+            );
+
+            expect(answer.statuses).toEqual([413]);
+            expect(answer.body).toEqual({
+                error: Responses.UserUploads.uploadTooLarge(smallLimitBytes)
+            });
+            expect(answer.sentBytes).toBeLessThan(totalBytes);
+        });
+
+        it("should answer 413 to a file over the user's limit", async (): Promise<void> => {
+            const response: supertest.Response = await uploadText(smallLimitBytes + 1)
+                .expect("Content-Type", /json/)
+                .expect(413);
+
+            expect(response.body).toEqual({
+                error: "The file is larger than the 1000 byte limit."
+            });
+        });
+
+        it("should take a file of exactly the user's limit", async (): Promise<void> => {
+            const response: supertest.Response = await uploadText(smallLimitBytes).expect(201);
+
+            expect(response.body.upload.fileSize).toBe(smallLimitBytes);
+        });
+
+        it("should take a file over the default with a limit above it", async (): Promise<void> => {
+            const response: supertest.Response = await updateMaxFileSize(limitUser.id, {
+                maxFileSizeBytes: raisedLimitBytes
+            }).expect(200);
+
+            expect(response.body).toEqual(
+                expectedUpdate(smallLimitBytes, 1, raisedLimitBytes, true)
+            );
+
+            const uploadResponse: supertest.Response = await uploadText(
+                maxFileSizeBytes + 1
+            ).expect(201);
+
+            expect(uploadResponse.body.upload.fileSize).toBe(maxFileSizeBytes + 1);
+        });
+
+        it("should take the largest safe integer as a limit", async (): Promise<void> => {
+            await updateMaxFileSize(limitUser.id, {
+                maxFileSizeBytes: Number.MAX_SAFE_INTEGER
+            }).expect(200);
+
+            expect(await ownMaxFileSizeBytes()).toBe(Number.MAX_SAFE_INTEGER);
+
+            const response: supertest.Response = await uploadText(smallLimitBytes + 1).expect(201);
+
+            expect(response.body.upload.fileSize).toBe(smallLimitBytes + 1);
+        });
+
+        it("should reset to the default limit with null", async (): Promise<void> => {
+            const response: supertest.Response = await updateMaxFileSize(limitUser.id, {
+                maxFileSizeBytes: null
+            }).expect(200);
+
+            expect(response.body).toEqual(
+                expectedUpdate(
+                    2 * smallLimitBytes + maxFileSizeBytes + 2,
+                    3,
+                    maxFileSizeBytes,
+                    false
+                )
+            );
+            expect(await ownMaxFileSizeBytes()).toBe(maxFileSizeBytes);
         });
     });
 
@@ -1088,7 +1350,7 @@ describe("Admin API Tests", (): void => {
                 "username"
             ]);
             expect(JSON.stringify(response.body)).not.toMatch(
-                /authentication|password|salt|sessionToken|uploadQuotaBytes/
+                /authentication|password|salt|sessionToken|uploadQuotaBytes|uploadMaxFileSizeBytes/
             );
         });
 
@@ -2499,6 +2761,206 @@ describe("Admin API Tests", (): void => {
                 }
             );
         });
+    });
+
+    describe("PATCH /admin/settings", (): void => {
+        let settingsUser: TestUser;
+
+        const updateSettings = (
+            body: object,
+            cookie: string = TestData.superuser.cookie
+        ): supertest.Test =>
+            request(TestData.apiURL).patch("/admin/settings").set("Cookie", cookie).send(body);
+
+        const statsSettings = async (): Promise<object> =>
+            (
+                await request(TestData.apiURL)
+                    .get("/admin/stats")
+                    .set("Cookie", TestData.superuser.cookie)
+                    .expect(200)
+            ).body.settings;
+
+        const expectedSettings = {
+            message: Responses.Admin.settingsUpdatedSuccess,
+            settings: { defaultUploadQuotaBytes, maxFileSizeBytes }
+        };
+
+        beforeAll(async (): Promise<void> => {
+            settingsUser = await createTestUser("conf");
+        });
+
+        const settingBodies: object[] = [{ defaultUploadQuotaBytes }, { maxFileSizeBytes }];
+
+        it.each(settingBodies)(
+            "should reject %p when not authenticated",
+            async (body: object): Promise<void> => {
+                const response: supertest.Response = await request(TestData.apiURL)
+                    .patch("/admin/settings")
+                    .send(body)
+                    .expect(403);
+
+                expect(response.body).toEqual({ error: Responses.notLoggedIn });
+            }
+        );
+
+        it.each(settingBodies)(
+            "should reject %p from a user who isn't the superuser",
+            async (body: object): Promise<void> => {
+                const response: supertest.Response = await updateSettings(
+                    body,
+                    settingsUser.cookie
+                ).expect(403);
+
+                expect(response.body).toEqual({ error: Responses.notAuthorized });
+            }
+        );
+
+        it.each([
+            ["a negative", { defaultUploadQuotaBytes: -1 }],
+            ["a fractional", { defaultUploadQuotaBytes: 1.5 }],
+            ["a string", { defaultUploadQuotaBytes: "1024" }],
+            ["an unsafe", { defaultUploadQuotaBytes: Number.MAX_SAFE_INTEGER + 1 }],
+            [
+                "a valid file size limit with an invalid",
+                { defaultUploadQuotaBytes: -1, maxFileSizeBytes }
+            ]
+        ])("should return 400 for %s default quota", async (_: string, body: object) => {
+            const response: supertest.Response = await updateSettings(body)
+                .expect("Content-Type", /json/)
+                .expect(400);
+
+            expect(response.body).toEqual({ error: Responses.Admin.invalidDefaultQuota });
+        });
+
+        it.each([
+            ["a zero", { maxFileSizeBytes: 0 }],
+            ["a negative", { maxFileSizeBytes: -1 }],
+            ["a fractional", { maxFileSizeBytes: 1.5 }],
+            ["a string", { maxFileSizeBytes: "1024" }],
+            ["an unsafe", { maxFileSizeBytes: Number.MAX_SAFE_INTEGER + 1 }],
+            [
+                "a valid default quota with an invalid",
+                { defaultUploadQuotaBytes, maxFileSizeBytes: 0 }
+            ]
+        ])("should return 400 for %s file size limit", async (_: string, body: object) => {
+            const response: supertest.Response = await updateSettings(body)
+                .expect("Content-Type", /json/)
+                .expect(400);
+
+            expect(response.body).toEqual({ error: Responses.Admin.invalidDefaultMaxFileSize });
+        });
+
+        it.each([
+            ["an empty body", {}],
+            ["only unknown fields", { maxFileSize: maxFileSizeBytes }]
+        ])("should return 400 for %s", async (_: string, body: object) => {
+            const response: supertest.Response = await updateSettings(body)
+                .expect("Content-Type", /json/)
+                .expect(400);
+
+            expect(response.body).toEqual({ error: Responses.Admin.noSettingsToUpdate });
+        });
+
+        it("should go back to the UPLOAD_USER_QUOTA_MB default with null", async (): Promise<void> => {
+            const response: supertest.Response = await updateSettings({
+                defaultUploadQuotaBytes: null
+            }).expect(200);
+
+            expect(response.body).toEqual(expectedSettings);
+            expect(await statsSettings()).toEqual(expectedSettings.settings);
+        });
+
+        it.each([
+            ["the UPLOAD_MAX_FILESIZE limit", { maxFileSizeBytes: null }],
+            ["both defaults", { defaultUploadQuotaBytes: null, maxFileSizeBytes: null }]
+        ])("should go back to %s with null", async (_: string, body: object) => {
+            const response: supertest.Response = await updateSettings(body)
+                .expect("Content-Type", /json/)
+                .expect(200);
+
+            expect(response.body).toEqual(expectedSettings);
+            expect(await statsSettings()).toEqual(expectedSettings.settings);
+        });
+
+        it.each([
+            [{ maxFileSizeBytes: null }, { maxFileSizeBytes: null }],
+            [{ defaultUploadQuotaBytes: null, other: 1 }, { defaultUploadQuotaBytes: null }]
+        ])(
+            "should store only the settings sent in %p",
+            async (body: object, changes: object): Promise<void> => {
+                const updateStoredSettings: jest.SpyInstance = jest
+                    .spyOn(settingsDatabase, "updateSettings")
+                    .mockResolvedValue(undefined);
+                const getSettings: jest.SpyInstance = jest
+                    .spyOn(settingsDatabase, "getSettings")
+                    .mockResolvedValue(null);
+                const res = { status: jest.fn(), json: jest.fn() } as unknown as express.Response;
+                (res.status as jest.Mock).mockReturnValue(res);
+
+                try {
+                    await updateSettingsHandler({ body } as express.Request, res, jest.fn());
+
+                    expect(updateStoredSettings.mock.calls).toStrictEqual([[changes]]);
+                    expect(res.status).toHaveBeenCalledWith(200);
+                } finally {
+                    updateStoredSettings.mockRestore();
+                    getSettings.mockRestore();
+                }
+            }
+        );
+
+        it.each([
+            [
+                { defaultUploadQuotaBytes: 1024, maxFileSizeBytes: 2048 },
+                { defaultUploadQuotaBytes: 1024, maxFileSizeBytes: 2048 }
+            ],
+            [
+                { defaultUploadQuotaBytes: 0, maxFileSizeBytes: null },
+                { defaultUploadQuotaBytes: 0, maxFileSizeBytes }
+            ],
+            [
+                { defaultUploadQuotaBytes: null, maxFileSizeBytes: null },
+                { defaultUploadQuotaBytes, maxFileSizeBytes }
+            ]
+        ])(
+            "should make the stored defaults %p the effective defaults %p",
+            async (stored: object, effective: object): Promise<void> => {
+                const getSettings: jest.SpyInstance = jest
+                    .spyOn(settingsDatabase, "getSettings")
+                    .mockResolvedValue({ id: "global", ...stored } as never);
+
+                try {
+                    expect(await getUploadDefaults()).toEqual(effective);
+                    expect(getSettings).toHaveBeenCalledTimes(1);
+                } finally {
+                    getSettings.mockRestore();
+                }
+            }
+        );
+
+        it.each([
+            [null, 2048],
+            [4096, 4096]
+        ])(
+            "should give a user whose own file size limit is %p a limit of %p over a stored default",
+            async (own: number | null, effective: number): Promise<void> => {
+                const getSettings: jest.SpyInstance = jest
+                    .spyOn(settingsDatabase, "getSettings")
+                    .mockResolvedValue({
+                        id: "global",
+                        defaultUploadQuotaBytes: null,
+                        maxFileSizeBytes: 2048
+                    });
+
+                try {
+                    expect(await maxFileSizeBytesOf({ uploadMaxFileSizeBytes: own })).toBe(
+                        effective
+                    );
+                } finally {
+                    getSettings.mockRestore();
+                }
+            }
+        );
     });
 
     describe("DELETE /admin/rate-limits", (): void => {

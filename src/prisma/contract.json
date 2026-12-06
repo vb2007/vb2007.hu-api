@@ -24,6 +24,10 @@
       "model": "PendingRegistration",
       "namespace": "__unbound__"
     },
+    "settings": {
+      "model": "Setting",
+      "namespace": "__unbound__"
+    },
     "shorturls": {
       "model": "ShortUrl",
       "namespace": "__unbound__"
@@ -354,6 +358,46 @@
               }
             }
           },
+          "Setting": {
+            "fields": {
+              "defaultUploadQuotaBytes": {
+                "nullable": true,
+                "type": {
+                  "codecId": "mongo/double@1",
+                  "kind": "scalar"
+                }
+              },
+              "id": {
+                "nullable": false,
+                "type": {
+                  "codecId": "mongo/string@1",
+                  "kind": "scalar"
+                }
+              },
+              "maxFileSizeBytes": {
+                "nullable": true,
+                "type": {
+                  "codecId": "mongo/double@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {},
+            "storage": {
+              "collection": "settings",
+              "fields": {
+                "defaultUploadQuotaBytes": {
+                  "field": "defaultUploadQuotaBytes"
+                },
+                "id": {
+                  "field": "_id"
+                },
+                "maxFileSizeBytes": {
+                  "field": "maxFileSizeBytes"
+                }
+              }
+            }
+          },
           "ShortUrl": {
             "fields": {
               "addedBy": {
@@ -485,6 +529,13 @@
                   "kind": "scalar"
                 }
               },
+              "uploadMaxFileSizeBytes": {
+                "nullable": true,
+                "type": {
+                  "codecId": "mongo/double@1",
+                  "kind": "scalar"
+                }
+              },
               "uploadQuotaBytes": {
                 "nullable": true,
                 "type": {
@@ -570,6 +621,9 @@
                 },
                 "suspendedAt": {
                   "field": "suspendedAt"
+                },
+                "uploadMaxFileSizeBytes": {
+                  "field": "uploadMaxFileSizeBytes"
                 },
                 "uploadQuotaBytes": {
                   "field": "uploadQuotaBytes"
@@ -1038,6 +1092,38 @@
                     "code",
                     "email",
                     "expiresAt"
+                  ]
+                },
+                "kind": "mongo-validator",
+                "validationAction": "error",
+                "validationLevel": "strict"
+              }
+            },
+            "settings": {
+              "kind": "mongo-collection",
+              "validator": {
+                "jsonSchema": {
+                  "additionalProperties": false,
+                  "bsonType": "object",
+                  "properties": {
+                    "_id": {
+                      "bsonType": "string"
+                    },
+                    "defaultUploadQuotaBytes": {
+                      "bsonType": [
+                        "null",
+                        "double"
+                      ]
+                    },
+                    "maxFileSizeBytes": {
+                      "bsonType": [
+                        "null",
+                        "double"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "_id"
                   ]
                 },
                 "kind": "mongo-validator",
@@ -1775,6 +1861,12 @@
                         "date"
                       ]
                     },
+                    "uploadMaxFileSizeBytes": {
+                      "bsonType": [
+                        "null",
+                        "double"
+                      ]
+                    },
                     "uploadQuotaBytes": {
                       "bsonType": [
                         "null",
@@ -2493,7 +2585,7 @@
         "kind": "mongo-database"
       }
     },
-    "storageHash": "c77c20f1c06f4f77718debfd684d3320571149e85290f7c5ca00233eebb67a1e"
+    "storageHash": "3858a508cc9aa42bf65f9f8d79c1b925d04aedbdbfd2dabdaff57c0e33788b5b"
   },
   "capabilities": {},
   "extensions": {},

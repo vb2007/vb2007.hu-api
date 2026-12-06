@@ -86,6 +86,7 @@ const adminRoutes: [Method, string][] = [
     ["get", "/admin/users/:objectId"],
     ["patch", "/admin/users/:objectId"],
     ["patch", "/admin/users/:objectId/upload-quota"],
+    ["patch", "/admin/users/:objectId/upload-max-file-size"],
     ["patch", "/admin/users/:objectId/suspension"],
     ["get", "/admin/users/:objectId/uploads"],
     ["get", "/admin/uploads"],
@@ -96,6 +97,7 @@ const adminRoutes: [Method, string][] = [
     ["delete", "/admin/users/:objectId/mfa"],
     ["delete", "/admin/users/:objectId/api-keys"],
     ["get", "/admin/stats"],
+    ["patch", "/admin/settings"],
     ["get", "/admin/pastes"],
     ["get", "/admin/pending-registrations"],
     ["delete", "/admin/pending-registrations/:objectId"]

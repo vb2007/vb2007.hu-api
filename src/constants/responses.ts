@@ -23,6 +23,11 @@ import {
     USERNAME_MIN_LENGTH
 } from "./limits";
 
+const MEGABYTE: number = 1024 * 1024;
+
+const sizeLimit = (bytes: number): string =>
+    bytes % MEGABYTE === 0 ? `${bytes / MEGABYTE} MB` : `${bytes} byte`;
+
 export class Responses {
     static readonly notLoggedIn: string = "You must be logged in to perform this action.";
     static readonly notAuthorized: string = "You do not have permission to perform this action.";
@@ -244,11 +249,11 @@ export class Responses {
         static readonly unsupportedFileType: string = "This file type isn't supported.";
         static readonly quotaExceeded: string = "This upload would go over your storage quota.";
         static readonly tooManyUploads: string = `An account can have at most ${UPLOADS_PER_ACCOUNT} uploads: delete one first.`;
-        static fileTooLarge(maxMb: number): string {
-            return `The file is larger than the ${maxMb} MB limit.`;
+        static fileTooLarge(maxBytes: number): string {
+            return `The file is larger than the ${sizeLimit(maxBytes)} limit.`;
         }
-        static uploadTooLarge(maxMb: number): string {
-            return `The upload is larger than the ${maxMb} MB file size limit allows.`;
+        static uploadTooLarge(maxBytes: number): string {
+            return `The upload is larger than the ${sizeLimit(maxBytes)} file size limit allows.`;
         }
     };
 
@@ -257,6 +262,17 @@ export class Responses {
         static readonly invalidQuota: string =
             "quotaBytes must be a whole number of bytes from 0, or null for the default quota.";
         static readonly quotaUpdatedSuccess: string = "Upload quota updated successfully.";
+        static readonly invalidMaxFileSize: string =
+            "maxFileSizeBytes must be a whole number of bytes from 1, or null for the default limit.";
+        static readonly maxFileSizeUpdatedSuccess: string =
+            "Upload file size limit updated successfully.";
+        static readonly invalidDefaultQuota: string =
+            "defaultUploadQuotaBytes must be a whole number of bytes from 0, or null to go back to UPLOAD_USER_QUOTA_MB.";
+        static readonly invalidDefaultMaxFileSize: string =
+            "maxFileSizeBytes must be a whole number of bytes from 1, or null to go back to UPLOAD_MAX_FILESIZE.";
+        static readonly noSettingsToUpdate: string =
+            "Nothing to update: send defaultUploadQuotaBytes or maxFileSizeBytes.";
+        static readonly settingsUpdatedSuccess: string = "Settings updated successfully.";
         static readonly invalidSuspension: string = "suspended must be true or false.";
         static readonly superuserSuspension: string = "The superuser's account can't be suspended.";
         static readonly userSuspendedSuccess: string =

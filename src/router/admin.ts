@@ -17,7 +17,9 @@ import {
     renameUser,
     resetUserMfa,
     revokeUserApiKeys,
+    updateSettings,
     updateUserSuspension,
+    updateUserUploadMaxFileSize,
     updateUserUploadQuota
 } from "../controllers/admin";
 import { isAuthenticated, isAuthenticatedWith, isSuperuser } from "../middlewares";
@@ -36,6 +38,12 @@ export default (router: express.Router): void => {
         isAuthenticatedWith("admin:write"),
         isSuperuser,
         updateUserUploadQuota
+    );
+    router.patch(
+        "/admin/users/:id/upload-max-file-size",
+        isAuthenticatedWith("admin:write"),
+        isSuperuser,
+        updateUserUploadMaxFileSize
     );
     router.patch(
         "/admin/users/:id/suspension",
@@ -72,6 +80,12 @@ export default (router: express.Router): void => {
         revokeUserApiKeys
     );
     router.get("/admin/stats", isAuthenticatedWith("admin:read"), isSuperuser, getStats);
+    router.patch(
+        "/admin/settings",
+        isAuthenticatedWith("admin:write"),
+        isSuperuser,
+        updateSettings
+    );
     router.delete("/admin/rate-limits", isAuthenticated, isSuperuser, clearRateLimitLockouts);
     router.get("/admin/pastes", isAuthenticatedWith("admin:read"), isSuperuser, listPastes);
     router.get(

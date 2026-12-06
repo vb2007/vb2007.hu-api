@@ -88,7 +88,14 @@ const exampleUser = {
     createdAt: "2026-01-15T10:00:00.000Z",
     isSuperuser: false,
     suspendedAt: null as string | null,
-    uploads: { usedBytes: 140, count: 2, quotaBytes: 10737418240, hasCustomQuota: false }
+    uploads: {
+        usedBytes: 140,
+        count: 2,
+        quotaBytes: 10737418240,
+        hasCustomQuota: false,
+        maxFileSizeBytes: 104857600,
+        hasCustomMaxFileSize: false
+    }
 };
 const exampleUpload = {
     id: "64b7f1d3b2c3d4e5f6071829",
@@ -101,6 +108,7 @@ const exampleUpload = {
     uploadedOn: "2026-01-15T10:05:00.000Z",
     updatedOn: "2026-01-15T10:05:00.000Z"
 };
+const exampleSettings = { defaultUploadQuotaBytes: 10737418240, maxFileSizeBytes: 104857600 };
 const examplePagination = (sortBy: string) => ({
     limit: 20,
     page: 1,
@@ -154,7 +162,7 @@ export const tags: DocsModule["tags"] = [
     {
         name: "Admin",
         description:
-            "Superuser-only routes: users, their quotas, suspensions, sessions, MFA and API keys, every upload, short URL and paste, pending registrations, the site's totals, the mail budget and rate-limit lockouts. The superuser is the account whose e-mail matches `SUPERUSER_EMAIL`. Its API keys with `admin:read` or `admin:write` work on every route but `DELETE /admin/rate-limits`, which needs the session, and can't log out the superuser's own account through `POST /admin/users/{id}/logout`. An `admin:read` key gets signed links to every private upload from `GET /admin/uploads` and `GET /admin/users/{id}/uploads`, so guard it like an `admin:write` one. The admin scopes are checked against `SUPERUSER_EMAIL` on every request: once it moves, the old account's admin keys answer `403` but stay listed, and work again if it moves back, so revoke them with `DELETE /admin/users/{id}/api-keys`."
+            "Superuser-only routes: users, their quotas, suspensions, sessions, MFA and API keys, every upload, short URL and paste, pending registrations, the site's totals and settings, the mail budget and rate-limit lockouts. The superuser is the account whose e-mail matches `SUPERUSER_EMAIL`. Its API keys with `admin:read` or `admin:write` work on every route but `DELETE /admin/rate-limits`, which needs the session, and can't log out the superuser's own account through `POST /admin/users/{id}/logout`. An `admin:read` key gets signed links to every private upload from `GET /admin/uploads` and `GET /admin/users/{id}/uploads`, so guard it like an `admin:write` one. The admin scopes are checked against `SUPERUSER_EMAIL` on every request: once it moves, the old account's admin keys answer `403` but stay listed, and work again if it moves back, so revoke them with `DELETE /admin/users/{id}/api-keys`."
     }
 ];
 
@@ -237,7 +245,14 @@ export const components: DocsModule["components"] = {
                 }),
                 uploads: {
                     type: "object",
-                    required: ["usedBytes", "count", "quotaBytes", "hasCustomQuota"],
+                    required: [
+                        "usedBytes",
+                        "count",
+                        "quotaBytes",
+                        "hasCustomQuota",
+                        "maxFileSizeBytes",
+                        "hasCustomMaxFileSize"
+                    ],
                     properties: {
                         usedBytes: { type: "integer", minimum: 0 },
                         count: { type: "integer", minimum: 0 },
@@ -245,9 +260,16 @@ export const components: DocsModule["components"] = {
                             type: "integer",
                             minimum: 0,
                             description:
-                                "The user's own quota when `hasCustomQuota` is `true`, otherwise the default from `UPLOAD_USER_QUOTA_MB`."
+                                "The user's own quota when `hasCustomQuota` is `true`, otherwise the default quota: the one set through `PATCH /admin/settings`, or `UPLOAD_USER_QUOTA_MB` while none is."
                         },
-                        hasCustomQuota: { type: "boolean" }
+                        hasCustomQuota: { type: "boolean" },
+                        maxFileSizeBytes: {
+                            type: "integer",
+                            minimum: 1,
+                            description:
+                                "The largest file one of the user's uploads takes: their own limit when `hasCustomMaxFileSize` is `true`, otherwise the default limit: the one set through `PATCH /admin/settings`, or `UPLOAD_MAX_FILESIZE` while none is."
+                        },
+                        hasCustomMaxFileSize: { type: "boolean" }
                     }
                 }
             },
@@ -308,6 +330,25 @@ export const components: DocsModule["components"] = {
                     }
                 }
             ]
+        },
+        AdminSettings: {
+            type: "object",
+            required: ["defaultUploadQuotaBytes", "maxFileSizeBytes"],
+            properties: {
+                defaultUploadQuotaBytes: {
+                    type: "integer",
+                    minimum: 0,
+                    description:
+                        "The quota of users without their own: the one set through `PATCH /admin/settings`, or `UPLOAD_USER_QUOTA_MB` while none is."
+                },
+                maxFileSizeBytes: {
+                    type: "integer",
+                    minimum: 1,
+                    description:
+                        "The largest file one upload takes for users without their own limit: the one set through `PATCH /admin/settings`, or `UPLOAD_MAX_FILESIZE` while none is."
+                }
+            },
+            example: exampleSettings
         },
         AdminPagination: {
             type: "object",
@@ -498,6 +539,50 @@ export const paths: DocsModule["paths"] = {
                 ),
                 "404": errorResponse(
                     "No user has this ID, checked before `quotaBytes`, or the user was deleted while the request ran.",
+                    Responses.Admin.userNotFound
+                ),
+                "413": requestTooLarge
+            }
+        })
+    },
+    "/admin/users/{id}/upload-max-file-size": {
+        parameters: [parameter("AdminUserId")],
+        patch: adminOperation("admin:write", {
+            summary: "Set a user's upload file size limit",
+            description:
+                "Sets the largest file one of the user's uploads takes, or resets it to the default limit with `null` (the one set through `PATCH /admin/settings`, or `UPLOAD_MAX_FILESIZE` while none is). It replaces the default either way, above or below it. It applies from the user's next upload: their stored files stay, and an upload already running keeps the limit it started with.",
+            requestBody: jsonBody(
+                {
+                    type: "object",
+                    required: ["maxFileSizeBytes"],
+                    properties: {
+                        maxFileSizeBytes: nullable("integer", {
+                            minimum: 1,
+                            maximum: Number.MAX_SAFE_INTEGER,
+                            description:
+                                "The limit in bytes, or `null` to go back to the default limit."
+                        })
+                    }
+                },
+                { maxFileSizeBytes: 1073741824 }
+            ),
+            responses: {
+                "200": userMessage("The limit is set.", Responses.Admin.maxFileSizeUpdatedSuccess, {
+                    ...exampleUser,
+                    uploads: {
+                        ...exampleUser.uploads,
+                        maxFileSizeBytes: 1073741824,
+                        hasCustomMaxFileSize: true
+                    }
+                }),
+                "400": errorResponse(
+                    'Invalid JSON, an invalid `id`, or `maxFileSizeBytes` missing, zero, negative, fractional, too large or not a number (e.g. `"100"`), checked after the user exists.',
+                    Responses.invalidJson,
+                    Responses.Database.invalidIdFormat,
+                    Responses.Admin.invalidMaxFileSize
+                ),
+                "404": errorResponse(
+                    "No user has this ID, checked before `maxFileSizeBytes`, or the user was deleted while the request ran.",
                     Responses.Admin.userNotFound
                 ),
                 "413": requestTooLarge
@@ -929,22 +1014,7 @@ export const paths: DocsModule["paths"] = {
                                 minimum: 0,
                                 description: `Sign-ups waiting for their e-mail code whose ${PENDING_REGISTRATION_HOURS}-hour registration hasn't expired.`
                             },
-                            settings: {
-                                type: "object",
-                                required: ["defaultUploadQuotaBytes", "maxFileSizeBytes"],
-                                properties: {
-                                    defaultUploadQuotaBytes: {
-                                        type: "integer",
-                                        description:
-                                            "The quota of users without their own, from `UPLOAD_USER_QUOTA_MB`."
-                                    },
-                                    maxFileSizeBytes: {
-                                        type: "integer",
-                                        description:
-                                            "The largest file one upload takes, from `UPLOAD_MAX_FILESIZE`."
-                                    }
-                                }
-                            }
+                            settings: schema("AdminSettings")
                         }
                     },
                     {
@@ -953,12 +1023,68 @@ export const paths: DocsModule["paths"] = {
                         shortUrls: 35,
                         uploads: { total: 80, public: 12, private: 68, storedBytes: 524288000 },
                         pendingRegistrations: 3,
-                        settings: {
-                            defaultUploadQuotaBytes: 10737418240,
-                            maxFileSizeBytes: 104857600
-                        }
+                        settings: exampleSettings
                     }
                 )
+            }
+        })
+    },
+    "/admin/settings": {
+        patch: adminOperation("admin:write", {
+            summary: "Change the site settings",
+            description:
+                "Sets the default upload quota, the quota of every user without their own, and the default file size limit, the largest file one upload takes for every user without their own, or resets either to its environment variable with `null`. Send one or both: a setting left out stays as it is. Each is stored and read on every use, so it applies at once: the default quota to every such user's next upload, `GET /uploads/usage` and the admin user answers, the default file size limit to every such user's upload that starts afterwards, their `GET /uploads/usage` and the admin user answers. Both show in `GET /admin/stats`. A default below a user's usage is accepted: their files stay, but every new upload answers `413` (or `409` first while the account is at the upload cap). Unknown fields are ignored.",
+            requestBody: jsonBody(
+                {
+                    type: "object",
+                    anyOf: [
+                        { required: ["defaultUploadQuotaBytes"] },
+                        { required: ["maxFileSizeBytes"] }
+                    ],
+                    properties: {
+                        defaultUploadQuotaBytes: nullable("integer", {
+                            minimum: 0,
+                            maximum: Number.MAX_SAFE_INTEGER,
+                            description:
+                                "The default quota in bytes, or `null` to go back to `UPLOAD_USER_QUOTA_MB`."
+                        }),
+                        maxFileSizeBytes: nullable("integer", {
+                            minimum: 1,
+                            maximum: Number.MAX_SAFE_INTEGER,
+                            description:
+                                "The default limit in bytes, the largest file one upload takes for users without their own limit, or `null` to go back to `UPLOAD_MAX_FILESIZE`."
+                        })
+                    }
+                },
+                { defaultUploadQuotaBytes: 21474836480, maxFileSizeBytes: 524288000 }
+            ),
+            responses: {
+                "200": json(
+                    "The settings are changed. `settings` holds the values now in effect, like `GET /admin/stats`.",
+                    {
+                        type: "object",
+                        required: ["message", "settings"],
+                        properties: {
+                            message: { type: "string" },
+                            settings: schema("AdminSettings")
+                        }
+                    },
+                    {
+                        message: Responses.Admin.settingsUpdatedSuccess,
+                        settings: {
+                            defaultUploadQuotaBytes: 21474836480,
+                            maxFileSizeBytes: 524288000
+                        }
+                    }
+                ),
+                "400": errorResponse(
+                    'Invalid JSON, neither setting sent, `defaultUploadQuotaBytes` negative, fractional, too large or not a number (e.g. `"100"`), or `maxFileSizeBytes` below 1, fractional, too large or not a number. The default quota is checked first, and nothing is stored when either is invalid.',
+                    Responses.invalidJson,
+                    Responses.Admin.noSettingsToUpdate,
+                    Responses.Admin.invalidDefaultQuota,
+                    Responses.Admin.invalidDefaultMaxFileSize
+                ),
+                "413": requestTooLarge
             }
         })
     },

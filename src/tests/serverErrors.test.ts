@@ -27,7 +27,7 @@ import * as githubHelpers from "../helpers/github";
 import * as passwordHelpers from "../helpers/password";
 import * as uploadQuota from "../helpers/uploadQuota";
 import * as userUploadsHelpers from "../helpers/userUploads";
-import { upload } from "../helpers/multer";
+import * as multerHelpers from "../helpers/multer";
 import { sessionCookie } from "../helpers/session";
 import { newObjectId } from "../helpers/prisma";
 import { hashSessionToken } from "../helpers";
@@ -73,6 +73,15 @@ const run = async (
     await handler(req, res as unknown as express.Response, next);
     await new Promise(setImmediate);
     return res;
+};
+
+const failUpload = (error: Error): void => {
+    jest.spyOn(uploadQuota, "getMaxFileSizeBytes").mockResolvedValue(
+        multerHelpers.maxFileSizeBytes
+    );
+    jest.spyOn(multerHelpers, "upload").mockReturnValue({
+        single: (): express.RequestHandler => (req, res, callback) => callback(error)
+    } as unknown as multer.Multer);
 };
 
 const expectGenericServerError = (res: FakeResponse): void => {
@@ -224,9 +233,27 @@ describe("Server Error Response Tests", (): void => {
         expectGenericServerError(await run(deletePaste, req));
     });
 
+    it("should hide the error of a failing upload size lookup", async (): Promise<void> => {
+        jest.spyOn(uploadQuota, "getMaxFileSizeBytes").mockRejectedValue(internalError);
+
+        expectGenericServerError(
+            await run(handleUpload, fakeRequest({ socket: new EventEmitter() }))
+        );
+    });
+
+    it("should not read an upload whose client left during the size lookup", async (): Promise<void> => {
+        failUpload(internalError);
+        const socket: EventEmitter = Object.assign(new EventEmitter(), { destroyed: true });
+
+        const res: FakeResponse = await run(handleUpload, fakeRequest({ socket }));
+
+        expect(multerHelpers.upload).not.toHaveBeenCalled();
+        expect(res.status).not.toHaveBeenCalled();
+        expect(socket.listenerCount("close")).toBe(0);
+    });
+
     it("should hide the error of a failing file upload", async (): Promise<void> => {
-        jest.spyOn(upload, "single").mockReturnValue(((req, res, callback) =>
-            callback(internalError)) as express.RequestHandler);
+        failUpload(internalError);
 
         expectGenericServerError(
             await run(handleUpload, fakeRequest({ socket: new EventEmitter() }))
@@ -235,8 +262,7 @@ describe("Server Error Response Tests", (): void => {
 
     it("should keep the message of a rejected file upload", async (): Promise<void> => {
         const multerError: multer.MulterError = new multer.MulterError("LIMIT_UNEXPECTED_FILE");
-        jest.spyOn(upload, "single").mockReturnValue(((req, res, callback) =>
-            callback(multerError)) as express.RequestHandler);
+        failUpload(multerError);
 
         const res: FakeResponse = await run(
             handleUpload,

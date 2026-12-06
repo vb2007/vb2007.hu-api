@@ -12,6 +12,7 @@ declare module "express" {
             scopes?: string[];
         };
         uploadId?: string;
+        maxFileSizeBytes?: number;
         uploadType?: AllowedUploadType;
         oauthClient?: OauthClient;
     }

@@ -19,7 +19,7 @@ import { isNonEmptyString, isSuperuserEmail, normalizeEmail } from ".";
 import { EmailCodeFailures, areCodeFailuresCounting } from "./emailCodes";
 import { isIntegerInRange, isListQuery } from "./userUploads";
 import { pasteListValidators, toPasteListOptions } from "./pastebin";
-import { UploadUsage, defaultUploadQuotaBytes } from "./uploadQuota";
+import { UploadDefaults, UploadUsage } from "./uploadQuota";
 
 export interface AdminUser {
     id: string;
@@ -33,6 +33,8 @@ export interface AdminUser {
         count: number;
         quotaBytes: number;
         hasCustomQuota: boolean;
+        maxFileSizeBytes: number;
+        hasCustomMaxFileSize: boolean;
     };
 }
 
@@ -42,12 +44,14 @@ interface AdminUserRecord {
     email: string;
     createdAt?: Date;
     uploadQuotaBytes?: number | null;
+    uploadMaxFileSizeBytes?: number | null;
     suspendedAt?: Date | null;
 }
 
 export const toAdminUser = (
     user: AdminUserRecord,
-    usage: Pick<UploadUsage, "usedBytes" | "count">
+    usage: Pick<UploadUsage, "usedBytes" | "count">,
+    defaults: UploadDefaults
 ): AdminUser => ({
     id: user._id,
     username: user.username,
@@ -58,13 +62,18 @@ export const toAdminUser = (
     uploads: {
         usedBytes: usage.usedBytes,
         count: usage.count,
-        quotaBytes: user.uploadQuotaBytes ?? defaultUploadQuotaBytes,
-        hasCustomQuota: user.uploadQuotaBytes != null
+        quotaBytes: user.uploadQuotaBytes ?? defaults.defaultUploadQuotaBytes,
+        hasCustomQuota: user.uploadQuotaBytes != null,
+        maxFileSizeBytes: user.uploadMaxFileSizeBytes ?? defaults.maxFileSizeBytes,
+        hasCustomMaxFileSize: user.uploadMaxFileSizeBytes != null
     }
 });
 
 export const isUploadQuota = (value: unknown): value is number | null =>
     value === null || (typeof value === "number" && Number.isSafeInteger(value) && value >= 0);
+
+export const isMaxFileSize = (value: unknown): value is number | null =>
+    value === null || (typeof value === "number" && Number.isSafeInteger(value) && value >= 1);
 
 export const isRateLimitEmail = (value: unknown): value is string =>
     isNonEmptyString(value) && isNonEmptyString(normalizeEmail(value));
