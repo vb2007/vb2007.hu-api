@@ -410,7 +410,7 @@ JSON body with one or both fields (unknown fields are ignored, a field left out 
 { "message": "Settings updated successfully.", "settings": { "defaultUploadQuotaBytes": 21474836480, "maxFileSizeBytes": 104857600 } }
 ```
 
-`settings` holds the values now in effect, like [`GET /admin/stats`](#get-adminstats). Both are stored in the `settings` collection and read on every use, so they apply at once: the default quota to every user without their own quota, the file size limit to every upload that starts afterwards (its `413` messages give the new limit) and to `GET /uploads/usage`. A default below a user's usage is accepted: their files stay, but every new upload answers `413`.
+`settings` holds the values now in effect, like [`GET /admin/stats`](#get-adminstats). Both are stored in the `settings` collection and read on every use, so they apply at once: the default quota to every user without their own quota, the file size limit to every upload that starts afterwards (its `413` messages give the new limit) and to `GET /uploads/usage`. A default below a user's usage is accepted: their files stay, but every new upload answers `413` (or `409` first while the account is at the 10000-upload cap, `UPLOADS_PER_ACCOUNT` in `src/constants/limits.ts`).
 
 | Status | `error` | When |
 | --- | --- | --- |

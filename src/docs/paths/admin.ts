@@ -969,7 +969,7 @@ export const paths: DocsModule["paths"] = {
         patch: adminOperation("admin:write", {
             summary: "Change the site settings",
             description:
-                "Sets the default upload quota, the quota of every user without their own, and the largest file one upload takes, or resets either to its environment variable with `null`. Send one or both: a setting left out stays as it is. Each is stored and read on every use, so it applies at once: the default quota to every such user's next upload, `GET /uploads/usage` and the admin user answers, the file size limit to every upload that starts afterwards and `GET /uploads/usage`. A default below a user's usage is accepted: their files stay, but every new upload answers `413`. Unknown fields are ignored.",
+                "Sets the default upload quota, the quota of every user without their own, and the largest file one upload takes, or resets either to its environment variable with `null`. Send one or both: a setting left out stays as it is. Each is stored and read on every use, so it applies at once: the default quota to every such user's next upload, `GET /uploads/usage` and the admin user answers, the file size limit to every upload that starts afterwards and `GET /uploads/usage`. A default below a user's usage is accepted: their files stay, but every new upload answers `413` (or `409` first while the account is at the upload cap). Unknown fields are ignored.",
             requestBody: jsonBody(
                 {
                     type: "object",

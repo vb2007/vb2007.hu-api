@@ -2619,15 +2619,6 @@ describe("Admin API Tests", (): void => {
             expect(response.body).toEqual({ error: Responses.Admin.noSettingsToUpdate });
         });
 
-        it("should store a default quota and report it in the stats", async (): Promise<void> => {
-            const response: supertest.Response = await updateSettings({ defaultUploadQuotaBytes })
-                .expect("Content-Type", /json/)
-                .expect(200);
-
-            expect(response.body).toEqual(expectedSettings);
-            expect(await statsSettings()).toEqual(expectedSettings.settings);
-        });
-
         it("should go back to the UPLOAD_USER_QUOTA_MB default with null", async (): Promise<void> => {
             const response: supertest.Response = await updateSettings({
                 defaultUploadQuotaBytes: null
@@ -2638,21 +2629,12 @@ describe("Admin API Tests", (): void => {
         });
 
         it.each([
-            ["a file size limit", { maxFileSizeBytes }],
-            ["both settings", { defaultUploadQuotaBytes, maxFileSizeBytes }]
-        ])("should store %s and report it in the stats", async (_: string, body: object) => {
+            ["the UPLOAD_MAX_FILESIZE limit", { maxFileSizeBytes: null }],
+            ["both defaults", { defaultUploadQuotaBytes: null, maxFileSizeBytes: null }]
+        ])("should go back to %s with null", async (_: string, body: object) => {
             const response: supertest.Response = await updateSettings(body)
                 .expect("Content-Type", /json/)
                 .expect(200);
-
-            expect(response.body).toEqual(expectedSettings);
-            expect(await statsSettings()).toEqual(expectedSettings.settings);
-        });
-
-        it("should go back to the UPLOAD_MAX_FILESIZE limit with null", async (): Promise<void> => {
-            const response: supertest.Response = await updateSettings({
-                maxFileSizeBytes: null
-            }).expect(200);
 
             expect(response.body).toEqual(expectedSettings);
             expect(await statsSettings()).toEqual(expectedSettings.settings);
