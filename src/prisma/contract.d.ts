@@ -23,7 +23,7 @@ import type {
 } from '@prisma/orm-mongo/contract/types';
 
 export type StorageHash =
-  StorageHashBase<'afb4b5856940c650b94b126002607a66ddd4939d84ef58a134b7198427d93110'>;
+  StorageHashBase<'3858a508cc9aa42bf65f9f8d79c1b925d04aedbdbfd2dabdaff57c0e33788b5b'>;
 export type ExecutionHash = ExecutionHashBase<string>;
 export type ProfileHash =
   ProfileHashBase<'251b3ce23f6c9f561892e7c1af9d2cc941a13d64ba1aa7226b90036b09568cc3'>;
@@ -149,6 +149,7 @@ export namespace Models {
     githubLogin: FieldOutputTypes['__unbound__']['User']['githubLogin'];
     id: FieldOutputTypes['__unbound__']['User']['id'];
     suspendedAt: FieldOutputTypes['__unbound__']['User']['suspendedAt'];
+    uploadMaxFileSizeBytes: FieldOutputTypes['__unbound__']['User']['uploadMaxFileSizeBytes'];
     uploadQuotaBytes: FieldOutputTypes['__unbound__']['User']['uploadQuotaBytes'];
     username: FieldOutputTypes['__unbound__']['User']['username'];
     pastes: unbound_Pastebin[];
@@ -818,6 +819,9 @@ type ContractBase = Omit<
                     readonly githubId: { readonly bsonType: readonly ['null', 'string'] };
                     readonly githubLogin: { readonly bsonType: readonly ['null', 'string'] };
                     readonly suspendedAt: { readonly bsonType: readonly ['null', 'date'] };
+                    readonly uploadMaxFileSizeBytes: {
+                      readonly bsonType: readonly ['null', 'double'];
+                    };
                     readonly uploadQuotaBytes: { readonly bsonType: readonly ['null', 'double'] };
                     readonly username: { readonly bsonType: 'string' };
                   };
@@ -1656,6 +1660,10 @@ type ContractBase = Omit<
                 readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/date@1' };
               };
+              readonly uploadMaxFileSizeBytes: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/double@1' };
+              };
               readonly uploadQuotaBytes: {
                 readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/double@1' };
@@ -1710,6 +1718,7 @@ type ContractBase = Omit<
                 readonly githubLogin: { readonly field: 'githubLogin' };
                 readonly id: { readonly field: '_id' };
                 readonly suspendedAt: { readonly field: 'suspendedAt' };
+                readonly uploadMaxFileSizeBytes: { readonly field: 'uploadMaxFileSizeBytes' };
                 readonly uploadQuotaBytes: { readonly field: 'uploadQuotaBytes' };
                 readonly username: { readonly field: 'username' };
               };

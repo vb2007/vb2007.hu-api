@@ -13,8 +13,9 @@ import path from "path";
 import { TestData } from "../constants/testData";
 import { Responses } from "../constants/responses";
 import * as multerHelpers from "../helpers/multer";
-import { fileTooLargeError, maxFileSizeBytes, uploadTooLargeError } from "../helpers/multer";
+import { maxFileSizeBytes } from "../helpers/multer";
 import * as settingsDatabase from "../database/settings";
+import * as usersDatabase from "../database/users";
 import { handleUpload } from "../middlewares";
 import { defaultUploadQuotaBytes } from "../helpers/uploadQuota";
 import { ALLOWED_UPLOAD_TYPES, UPLOAD_CATEGORIES } from "../constants/uploads";
@@ -632,7 +633,10 @@ describe("User Uploads API Tests", (): void => {
                 .expect("Content-Type", /json/)
                 .expect(413);
 
-            expect(response.body).toHaveProperty("error", fileTooLargeError(maxFileSizeBytes));
+            expect(response.body).toHaveProperty(
+                "error",
+                Responses.UserUploads.fileTooLarge(maxFileSizeBytes)
+            );
             expect(listUserUploadDir(userId)).toEqual(filesBefore);
         });
 
@@ -640,9 +644,13 @@ describe("User Uploads API Tests", (): void => {
             [
                 "a Content-Length over the limit",
                 { "Content-Length": String(overLimitBytes) },
-                uploadTooLargeError(maxFileSizeBytes)
+                Responses.UserUploads.uploadTooLarge(maxFileSizeBytes)
             ],
-            ["a streamed file passing the limit", {}, fileTooLargeError(maxFileSizeBytes)]
+            [
+                "a streamed file passing the limit",
+                {},
+                Responses.UserUploads.fileTooLarge(maxFileSizeBytes)
+            ]
         ])(
             "should answer 413 and close the connection before reading all of %s",
             async (
@@ -855,7 +863,7 @@ describe("User Uploads API Tests", (): void => {
             expect(answer.statuses).toEqual([413]);
             expect(answer.headers).toMatch(/^Connection: close$/im);
             expect(answer.body).toEqual({
-                error: uploadTooLargeError(maxFileSizeBytes)
+                error: Responses.UserUploads.uploadTooLarge(maxFileSizeBytes)
             });
             expect(answer.sentBytes).toBeLessThan(overLimitBytes);
         });
@@ -909,7 +917,7 @@ describe("User Uploads API Tests", (): void => {
                 true,
                 String(overLimitBytes),
                 413,
-                uploadTooLargeError(maxFileSizeBytes)
+                Responses.UserUploads.uploadTooLarge(maxFileSizeBytes)
             ],
             ["no session", false, String(maxFileSizeBytes), 403, Responses.notLoggedIn]
         ])(
@@ -1009,7 +1017,7 @@ describe("User Uploads API Tests", (): void => {
                 .expect(413);
 
             expect(response.body).toEqual({
-                error: uploadTooLargeError(maxFileSizeBytes)
+                error: Responses.UserUploads.uploadTooLarge(maxFileSizeBytes)
             });
             expect(listUserUploadDir(userId)).toEqual(filesBefore);
         });
@@ -2657,7 +2665,7 @@ describe("DELETE /user during an upload", (): void => {
             deletedBeforeTooLarge,
             upload,
             413,
-            fileTooLargeError(maxFileSizeBytes)
+            Responses.UserUploads.fileTooLarge(maxFileSizeBytes)
         );
     });
 
@@ -2749,12 +2757,13 @@ describe("Uploads without a stored visibility", (): void => {
     );
 });
 
-describe("Upload size limit set by the superuser", (): void => {
+describe("Default upload file size limit set by the superuser", (): void => {
     const storedLimitBytes: number = 1000;
 
     const handleUploadOf = async (contentLength: number) => {
         const req = {
             get: (): string => String(contentLength),
+            identity: { _id: newObjectId() },
             socket: new EventEmitter()
         } as unknown as express.Request;
         const res = {
@@ -2772,6 +2781,7 @@ describe("Upload size limit set by the superuser", (): void => {
     };
 
     beforeEach((): void => {
+        jest.spyOn(usersDatabase, "getUserUploadQuota").mockResolvedValue(null);
         jest.spyOn(settingsDatabase, "getSettings").mockResolvedValue({
             id: "global",
             defaultUploadQuotaBytes: null,
@@ -2784,15 +2794,17 @@ describe("Upload size limit set by the superuser", (): void => {
     });
 
     it.each([
-        [maxFileSizeBytes, `${maxFileSizeBytes / 1024 / 1024}`],
-        [1.5 * 1024 * 1024, "1.5"],
-        [10240 * 1024 * 1024, "10240"],
-        [1000000, "0.954"],
-        [1, "0.000000954"]
-    ])("should give a limit of %p bytes as %s MB", (bytes: number, megabytes: string): void => {
-        expect(fileTooLargeError(bytes)).toBe(`The file is larger than the ${megabytes} MB limit.`);
-        expect(uploadTooLargeError(bytes)).toBe(
-            `The upload is larger than the ${megabytes} MB file size limit allows.`
+        [maxFileSizeBytes, `${maxFileSizeBytes / 1024 / 1024} MB`],
+        [10240 * 1024 * 1024, "10240 MB"],
+        [1048575, "1048575 byte"],
+        [10485761, "10485761 byte"],
+        [1.5 * 1024 * 1024, "1572864 byte"]
+    ])("should name a limit of %p bytes as %s", (bytes: number, limit: string): void => {
+        expect(Responses.UserUploads.fileTooLarge(bytes)).toBe(
+            `The file is larger than the ${limit} limit.`
+        );
+        expect(Responses.UserUploads.uploadTooLarge(bytes)).toBe(
+            `The upload is larger than the ${limit} file size limit allows.`
         );
     });
 
@@ -2802,7 +2814,9 @@ describe("Upload size limit set by the superuser", (): void => {
         );
 
         expect(res.status).toHaveBeenCalledWith(413);
-        expect(res.json).toHaveBeenCalledWith({ error: uploadTooLargeError(storedLimitBytes) });
+        expect(res.json).toHaveBeenCalledWith({
+            error: Responses.UserUploads.uploadTooLarge(storedLimitBytes)
+        });
     });
 
     it("should give the stored limit to the multipart parser", async (): Promise<void> => {

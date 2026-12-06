@@ -7,7 +7,7 @@ import { getUploadUsageByUser } from "../database/userUploads";
 import { parsePositiveInteger } from "./index";
 import { MAX_SAFE_MEGABYTES, UPLOADS_PER_ACCOUNT } from "../constants/limits";
 import { Responses } from "../constants/responses";
-import type { UploadRejection } from "./multer";
+import { UploadRejection, maxFileSizeBytes } from "./multer";
 
 dotenv.config();
 
@@ -28,13 +28,33 @@ export interface UploadUsage {
     byCategory: { category: UploadCategory; bytes: number; count: number }[];
 }
 
-export const getDefaultUploadQuotaBytes = async (): Promise<number> =>
-    (await getSettings())?.defaultUploadQuotaBytes ?? defaultUploadQuotaBytes;
+export interface UploadDefaults {
+    defaultUploadQuotaBytes: number;
+    maxFileSizeBytes: number;
+}
 
-export const getUploadQuotaBytes = async (userId: string): Promise<number> => {
-    const user = await getUserUploadQuota(userId);
-    return user?.uploadQuotaBytes ?? (await getDefaultUploadQuotaBytes());
+export const getUploadDefaults = async (): Promise<UploadDefaults> => {
+    const settings = await getSettings();
+
+    return {
+        defaultUploadQuotaBytes: settings?.defaultUploadQuotaBytes ?? defaultUploadQuotaBytes,
+        maxFileSizeBytes: settings?.maxFileSizeBytes ?? maxFileSizeBytes
+    };
 };
+
+export const uploadQuotaBytesOf = async (
+    user: { uploadQuotaBytes?: number | null } | null
+): Promise<number> => user?.uploadQuotaBytes ?? (await getUploadDefaults()).defaultUploadQuotaBytes;
+
+export const getUploadQuotaBytes = async (userId: string): Promise<number> =>
+    uploadQuotaBytesOf(await getUserUploadQuota(userId));
+
+export const maxFileSizeBytesOf = async (
+    user: { uploadMaxFileSizeBytes?: number | null } | null
+): Promise<number> => user?.uploadMaxFileSizeBytes ?? (await getUploadDefaults()).maxFileSizeBytes;
+
+export const getMaxFileSizeBytes = async (userId: string): Promise<number> =>
+    maxFileSizeBytesOf(await getUserUploadQuota(userId));
 
 export const calculateUploadUsage = async (userId: string): Promise<UploadUsage> => {
     const groups = await getUploadUsageByUser(userId);

@@ -28,21 +28,15 @@ import {
 } from "../helpers/apiKeys";
 import { answerRejectedClient, clientOf } from "../helpers/oauthClients";
 import { limitApiKeyChecks } from "./rateLimit";
-import {
-    upload,
-    getMaxFileSizeBytes,
-    maxUploadBytes,
-    fileTooLargeError,
-    uploadTooLargeError,
-    isMalformedMultipartError
-} from "../helpers/multer";
+import { upload, isMalformedMultipartError } from "../helpers/multer";
 import { detectUploadType } from "../helpers/fileType";
-import { findUploadLimitRejection } from "../helpers/uploadQuota";
+import { findUploadLimitRejection, getMaxFileSizeBytes } from "../helpers/uploadQuota";
 import {
     API_KEY_LAST_USE_INTERVAL_MS,
     JSON_BODY_MAX_BYTES,
     OAUTH_TOKEN_FORM_MAX_BYTES,
-    PIPELINED_REQUESTS_MAX
+    PIPELINED_REQUESTS_MAX,
+    UPLOAD_MULTIPART_OVERHEAD_BYTES
 } from "../constants/limits";
 import {
     discardUpload,
@@ -490,19 +484,13 @@ export const parseJsonBody = (
     });
 };
 
-export const handleUpload = async (
-    req: express.Request,
-    res: express.Response,
-    next: express.NextFunction
-) => {
-    try {
-        req.maxFileSizeBytes = await getMaxFileSizeBytes();
-    } catch (error) {
-        return next(error);
+const receiveUpload = (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (req.socket.destroyed) {
+        return;
     }
 
-    if (isOverContentLength(req, maxUploadBytes(req.maxFileSizeBytes))) {
-        return answerTooLarge(res, uploadTooLargeError(req.maxFileSizeBytes));
+    if (isOverContentLength(req, req.maxFileSizeBytes + UPLOAD_MULTIPART_OVERHEAD_BYTES)) {
+        return answerTooLarge(res, Responses.UserUploads.uploadTooLarge(req.maxFileSizeBytes));
     }
 
     req.uploadId = newObjectId();
@@ -546,7 +534,7 @@ export const handleUpload = async (
         }
 
         if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
-            return answerTooLarge(res, fileTooLargeError(req.maxFileSizeBytes));
+            return answerTooLarge(res, Responses.UserUploads.fileTooLarge(req.maxFileSizeBytes));
         }
 
         if (error instanceof multer.MulterError || isMalformedMultipartError(error)) {
@@ -556,6 +544,18 @@ export const handleUpload = async (
         return next(error);
     });
 };
+
+export const handleUpload = (
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction
+) =>
+    getMaxFileSizeBytes(get(req, "identity._id"))
+        .then((maxFileSizeBytes: number): void => {
+            req.maxFileSizeBytes = maxFileSizeBytes;
+            receiveUpload(req, res, next);
+        })
+        .catch(next);
 
 type RequestError = Error & { type?: string; status?: number; expose?: boolean };
 

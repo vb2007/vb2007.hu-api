@@ -89,6 +89,7 @@ export interface User {
     githubId?: string;
     githubLogin?: string;
     uploadQuotaBytes?: number | null;
+    uploadMaxFileSizeBytes?: number | null;
     suspendedAt?: Date | null;
     createdAt?: Date;
 }
@@ -99,6 +100,7 @@ export interface UserWithUploadUsage {
     email: string;
     createdAt?: Date;
     uploadQuotaBytes?: number | null;
+    uploadMaxFileSizeBytes?: number | null;
     suspendedAt?: Date | null;
     uploadUsage: { usedBytes: number; count: number };
 }
@@ -222,7 +224,14 @@ export const getUserUploadQuota = async (id: { toString(): string }): Promise<Us
             users()
                 .match(idIs(id.toString()))
                 .limit(1)
-                .project("username", "email", "createdAt", "uploadQuotaBytes", "suspendedAt")
+                .project(
+                    "username",
+                    "email",
+                    "createdAt",
+                    "uploadQuotaBytes",
+                    "uploadMaxFileSizeBytes",
+                    "suspendedAt"
+                )
                 .build()
         )
     );
@@ -278,6 +287,7 @@ const userListStages = (
                     email: 1,
                     createdAt: 1,
                     uploadQuotaBytes: 1,
+                    uploadMaxFileSizeBytes: 1,
                     suspendedAt: 1,
                     uploadUsage: 1
                 })
@@ -383,6 +393,7 @@ export const createUser = async (values: {
             ...values,
             username,
             uploadQuotaBytes: null,
+            uploadMaxFileSizeBytes: null,
             suspendedAt: null,
             createdAt: new Date()
         },
@@ -408,6 +419,9 @@ export const renameUser = async (id: string, username: string) => {
 
 export const setUserUploadQuota = (id: string, uploadQuotaBytes: number | null) =>
     updateUser(idIs(id), (f) => [f.uploadQuotaBytes.set(uploadQuotaBytes)]);
+
+export const setUserUploadMaxFileSize = (id: string, uploadMaxFileSizeBytes: number | null) =>
+    updateUser(idIs(id), (f) => [f.uploadMaxFileSizeBytes.set(uploadMaxFileSizeBytes)]);
 
 export const unlinkGithub = (id: string) =>
     updateUser(idIs(id), (f) => [f.githubId.unset(), f.githubLogin.unset()]);

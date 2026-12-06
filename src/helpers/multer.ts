@@ -16,7 +16,6 @@ import {
     UPLOAD_MULTIPART_OVERHEAD_BYTES
 } from "../constants/limits";
 import { Responses } from "../constants/responses";
-import { getSettings } from "../database/settings";
 
 dotenv.config();
 
@@ -31,26 +30,9 @@ export const maxFileSizeBytes: number =
     1024 *
     1024;
 
-export const getMaxFileSizeBytes = async (): Promise<number> =>
-    (await getSettings())?.maxFileSizeBytes ?? maxFileSizeBytes;
+export const fileTooLargeError: string = Responses.UserUploads.fileTooLarge(maxFileSizeBytes);
 
-export const maxUploadBytes = (fileSizeBytes: number): number =>
-    fileSizeBytes + UPLOAD_MULTIPART_OVERHEAD_BYTES;
-
-const megabytes: Intl.NumberFormat = new Intl.NumberFormat("en-US", {
-    maximumFractionDigits: 2,
-    maximumSignificantDigits: 3,
-    roundingPriority: "morePrecision",
-    useGrouping: false
-});
-
-const toMegabytes = (bytes: number): string => megabytes.format(bytes / 1024 / 1024);
-
-export const fileTooLargeError = (fileSizeBytes: number): string =>
-    Responses.UserUploads.fileTooLarge(toMegabytes(fileSizeBytes));
-
-export const uploadTooLargeError = (fileSizeBytes: number): string =>
-    Responses.UserUploads.uploadTooLarge(toMegabytes(fileSizeBytes));
+export const uploadTooLargeError: string = Responses.UserUploads.uploadTooLarge(maxFileSizeBytes);
 
 const diskStorage: multer.StorageEngine = multer.diskStorage({
     destination: (req, file, cb) => {
@@ -115,7 +97,7 @@ const storage: multer.StorageEngine = {
         storingUploads.add(req);
         trackUploadInFlight(req);
         file.stream.once("limit", (): void => {
-            rejectUpload(req, 413, fileTooLargeError(req.maxFileSizeBytes));
+            rejectUpload(req, 413, Responses.UserUploads.fileTooLarge(req.maxFileSizeBytes));
             // busboy only ends a truncated file at its closing boundary, so multer would read the whole body first
             file.stream.push(null);
         });
@@ -139,13 +121,18 @@ const storage: multer.StorageEngine = {
 
 // multer only answers a rejected upload once the whole body has been read, so watch its parser to answer at once
 const streamHandler = (req: express.Request, busboy: Writable): void => {
+    const maxUploadBytes: number = req.maxFileSizeBytes + UPLOAD_MULTIPART_OVERHEAD_BYTES;
     let receivedBytes: number = 0;
 
     req.on("data", (chunk: Buffer): void => {
         receivedBytes += chunk.length;
 
-        if (receivedBytes > maxUploadBytes(req.maxFileSizeBytes) && !rejectedUploads.has(req)) {
-            answerAndClose(req.res, 413, uploadTooLargeError(req.maxFileSizeBytes));
+        if (receivedBytes > maxUploadBytes && !rejectedUploads.has(req)) {
+            answerAndClose(
+                req.res,
+                413,
+                Responses.UserUploads.uploadTooLarge(req.maxFileSizeBytes)
+            );
         }
     });
     busboy.once("fieldsLimit", (): void => rejectPart(req, "LIMIT_FIELD_COUNT"));
