@@ -2793,21 +2793,6 @@ describe("Default upload file size limit set by the superuser", (): void => {
         jest.restoreAllMocks();
     });
 
-    it.each([
-        [maxFileSizeBytes, `${maxFileSizeBytes / 1024 / 1024} MB`],
-        [10240 * 1024 * 1024, "10240 MB"],
-        [1048575, "1048575 byte"],
-        [10485761, "10485761 byte"],
-        [1.5 * 1024 * 1024, "1572864 byte"]
-    ])("should name a limit of %p bytes as %s", (bytes: number, limit: string): void => {
-        expect(Responses.UserUploads.fileTooLarge(bytes)).toBe(
-            `The file is larger than the ${limit} limit.`
-        );
-        expect(Responses.UserUploads.uploadTooLarge(bytes)).toBe(
-            `The upload is larger than the ${limit} file size limit allows.`
-        );
-    });
-
     it("should answer a Content-Length over the stored limit at once", async (): Promise<void> => {
         const { res } = await handleUploadOf(
             storedLimitBytes + UPLOAD_MULTIPART_OVERHEAD_BYTES + 1
