@@ -2883,7 +2883,7 @@ describe("Admin API Tests", (): void => {
         });
 
         it.each([
-            [{ maxFileSizeBytes: 1024 }, { maxFileSizeBytes: 1024 }],
+            [{ maxFileSizeBytes: null }, { maxFileSizeBytes: null }],
             [{ defaultUploadQuotaBytes: null, other: 1 }, { defaultUploadQuotaBytes: null }]
         ])(
             "should store only the settings sent in %p",
