@@ -120,12 +120,16 @@ describeWithOauthClients("OAuth authorization code flow", (): void => {
             });
         });
 
-        it("should answer 404 for a client without redirect URIs", async (): Promise<void> => {
+        it("should answer a client without redirect URIs", async (): Promise<void> => {
             const response: supertest.Response = await request(TestData.apiURL)
                 .get("/oauth/clients/ci-other")
-                .expect(404);
+                .expect(200);
 
-            expect(response.body).toEqual({ error: Responses.OAuth.clientNotFound });
+            expect(response.body).toEqual({
+                id: "ci-other",
+                name: "ci-other",
+                scopes: ["ci-other:other"]
+            });
         });
 
         it("should answer 404 for an unknown client", async (): Promise<void> => {
