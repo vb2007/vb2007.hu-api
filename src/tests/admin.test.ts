@@ -927,6 +927,16 @@ describe("Admin API Tests", (): void => {
             expect(detailsResponse.body.user.uploads).toEqual(
                 expectedUpdate(0, 0, smallLimitBytes, true).user.uploads
             );
+
+            const listResponse: supertest.Response = await request(TestData.apiURL)
+                .get("/admin/users")
+                .query({ q: limitUser.username })
+                .set("Cookie", TestData.superuser.cookie)
+                .expect(200);
+
+            expect(listResponse.body.users).toEqual([
+                expectedUpdate(0, 0, smallLimitBytes, true).user
+            ]);
         });
 
         it("should answer 413 at once to a Content-Length over the user's limit", async (): Promise<void> => {
@@ -952,7 +962,7 @@ describe("Admin API Tests", (): void => {
         });
 
         it("should answer 413 once a streamed body passes the user's limit", async (): Promise<void> => {
-            const totalBytes: number = 8 * UPLOAD_MULTIPART_OVERHEAD_BYTES;
+            const totalBytes: number = 5 * maxFileSizeBytes;
 
             const answer: OverLimitAnswer = await sendOverLimitBody(
                 "/upload",
@@ -1000,13 +1010,30 @@ describe("Admin API Tests", (): void => {
             expect(uploadResponse.body.upload.fileSize).toBe(maxFileSizeBytes + 1);
         });
 
+        it("should take the largest safe integer as a limit", async (): Promise<void> => {
+            await updateMaxFileSize(limitUser.id, {
+                maxFileSizeBytes: Number.MAX_SAFE_INTEGER
+            }).expect(200);
+
+            expect(await ownMaxFileSizeBytes()).toBe(Number.MAX_SAFE_INTEGER);
+
+            const response: supertest.Response = await uploadText(smallLimitBytes + 1).expect(201);
+
+            expect(response.body.upload.fileSize).toBe(smallLimitBytes + 1);
+        });
+
         it("should reset to the default limit with null", async (): Promise<void> => {
             const response: supertest.Response = await updateMaxFileSize(limitUser.id, {
                 maxFileSizeBytes: null
             }).expect(200);
 
             expect(response.body).toEqual(
-                expectedUpdate(smallLimitBytes + maxFileSizeBytes + 1, 2, maxFileSizeBytes, false)
+                expectedUpdate(
+                    2 * smallLimitBytes + maxFileSizeBytes + 2,
+                    3,
+                    maxFileSizeBytes,
+                    false
+                )
             );
             expect(await ownMaxFileSizeBytes()).toBe(maxFileSizeBytes);
         });
