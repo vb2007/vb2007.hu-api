@@ -196,6 +196,12 @@ model OauthCode {
   @@index([expiresAt], map: "expiresAt_1", expireAfterSeconds: 0)
 }
 
+model Setting {
+  id                      String  @id @map("_id")
+  defaultUploadQuotaBytes Double?
+  @@map("settings")
+}
+
 model Migration {
   id        ObjectId @id @map("_id")
   name      String

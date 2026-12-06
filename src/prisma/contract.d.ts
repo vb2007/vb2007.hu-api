@@ -23,7 +23,7 @@ import type {
 } from '@prisma/orm-mongo/contract/types';
 
 export type StorageHash =
-  StorageHashBase<'c77c20f1c06f4f77718debfd684d3320571149e85290f7c5ca00233eebb67a1e'>;
+  StorageHashBase<'c58a72a9e63d28b10e911a2ee33fc9abece462f1763d0afd506d12a232266f33'>;
 export type ExecutionHash = ExecutionHashBase<string>;
 export type ProfileHash =
   ProfileHashBase<'251b3ce23f6c9f561892e7c1af9d2cc941a13d64ba1aa7226b90036b09568cc3'>;
@@ -126,6 +126,11 @@ export namespace Models {
     id: FieldOutputTypes['__unbound__']['PendingRegistration']['id'];
     readonly [RelationKeys]?: never;
   };
+  export type unbound_Setting = {
+    defaultUploadQuotaBytes: FieldOutputTypes['__unbound__']['Setting']['defaultUploadQuotaBytes'];
+    id: FieldOutputTypes['__unbound__']['Setting']['id'];
+    readonly [RelationKeys]?: never;
+  };
   export type unbound_ShortUrl = {
     addedBy: FieldOutputTypes['__unbound__']['ShortUrl']['addedBy'];
     addedOn: FieldOutputTypes['__unbound__']['ShortUrl']['addedOn'];
@@ -174,6 +179,7 @@ export declare const models: {
     PasskeyChallenge: Models.unbound_PasskeyChallenge;
     Pastebin: Models.unbound_Pastebin;
     PendingRegistration: Models.unbound_PendingRegistration;
+    Setting: Models.unbound_Setting;
     ShortUrl: Models.unbound_ShortUrl;
     User: Models.unbound_User;
     UserUpload: Models.unbound_UserUpload;
@@ -371,6 +377,25 @@ type ContractBase = Omit<
                     };
                   };
                   readonly required: readonly ['_id', 'code', 'email', 'expiresAt'];
+                };
+                readonly kind: 'mongo-validator';
+                readonly validationAction: 'error';
+                readonly validationLevel: 'strict';
+              };
+            };
+            readonly settings: {
+              readonly kind: 'mongo-collection';
+              readonly validator: {
+                readonly jsonSchema: {
+                  readonly additionalProperties: false;
+                  readonly bsonType: 'object';
+                  readonly properties: {
+                    readonly _id: { readonly bsonType: 'string' };
+                    readonly defaultUploadQuotaBytes: {
+                      readonly bsonType: readonly ['null', 'double'];
+                    };
+                  };
+                  readonly required: readonly ['_id'];
                 };
                 readonly kind: 'mongo-validator';
                 readonly validationAction: 'error';
@@ -1307,6 +1332,10 @@ type ContractBase = Omit<
       readonly namespace: '__unbound__' & NamespaceId;
       readonly model: 'PendingRegistration';
     };
+    readonly settings: {
+      readonly namespace: '__unbound__' & NamespaceId;
+      readonly model: 'Setting';
+    };
     readonly shorturls: {
       readonly namespace: '__unbound__' & NamespaceId;
       readonly model: 'ShortUrl';
@@ -1512,6 +1541,26 @@ type ContractBase = Omit<
                 readonly email: { readonly field: 'email' };
                 readonly expiresAt: { readonly field: 'expiresAt' };
                 readonly failures: { readonly field: 'failures' };
+                readonly id: { readonly field: '_id' };
+              };
+            };
+          };
+          readonly Setting: {
+            readonly fields: {
+              readonly defaultUploadQuotaBytes: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/double@1' };
+              };
+              readonly id: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/string@1' };
+              };
+            };
+            readonly relations: Record<string, never>;
+            readonly storage: {
+              readonly collection: 'settings';
+              readonly fields: {
+                readonly defaultUploadQuotaBytes: { readonly field: 'defaultUploadQuotaBytes' };
                 readonly id: { readonly field: '_id' };
               };
             };
