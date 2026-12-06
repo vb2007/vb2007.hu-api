@@ -2536,7 +2536,7 @@ describe("Admin API Tests", (): void => {
         };
 
         beforeAll(async (): Promise<void> => {
-            settingsUser = await createTestUser("settings");
+            settingsUser = await createTestUser("conf");
         });
 
         it("should reject the request when not authenticated", async (): Promise<void> => {
