@@ -18,7 +18,7 @@ Superuser-only endpoints for managing users, their upload quotas, suspensions, M
 | `DELETE /admin/users/:id/api-keys` | Revokes every API key of a user |
 | `DELETE /admin/users/:id/mfa` | Turns off every MFA method of a user who lost their second factor, and ends their session |
 | `GET /admin/stats` | Returns the site's totals and upload settings |
-| `DELETE /admin/rate-limits` | Clears the rate-limit counters of an e-mail address, a client IP, an OAuth client or several of them, and the address's daily wrong-code counts |
+| `DELETE /admin/rate-limits` | Clears the rate-limit counters of an e-mail address, a client IP, an OAuth client or several of them, and the address's daily stored counts (wrong codes and mails sent) |
 | `GET /admin/pastes` | Lists every paste with a short preview and its owner |
 | `GET /admin/pending-registrations` | Lists the sign-ups waiting for their code |
 | `DELETE /admin/pending-registrations/:id` | Removes a pending registration before it expires |
@@ -397,7 +397,7 @@ No parameters.
 
 ## `DELETE /admin/rate-limits`
 
-Clears the in-memory [rate-limit](../README.md#account-rules) counters (`src/middlewares/rateLimit.ts`) of an e-mail address, a client IP, an OAuth client or several of them, e.g. for an owner locked out of `POST /auth/login`, and with an `email` also the daily wrong-code counts stored in the database for that address (20 a day, see [email-setup](./email-setup.md#limits)). JSON body, at least one field:
+Clears the in-memory [rate-limit](../README.md#account-rules) counters (`src/middlewares/rateLimit.ts`) of an e-mail address, a client IP, an OAuth client or several of them, e.g. for an owner locked out of `POST /auth/login`, and with an `email` also the address's daily counts stored in the database (wrong codes and mails sent, see [email-setup](./email-setup.md#limits)). JSON body, at least one field:
 
 | Field | Values |
 | --- | --- |
@@ -405,7 +405,7 @@ Clears the in-memory [rate-limit](../README.md#account-rules) counters (`src/mid
 | `ip` | IPv4 or IPv6 address. An IPv6 address clears its whole /56 for the per-IP limiters and its /48 for `loginPerAccount`, like the limiters count it |
 | `clientId` | A registered [OAuth client](./oauth.md#client-registry)'s id, else `400` |
 
-Each limiter is keyed by one of these, and a request clears every limiter keyed by a field it gives (`loginPerAccount` needs the `email`, and the `ip` only to narrow it to one client IP). The limiters keyed by the account and the daily wrong-code counts are found through the `email`: those of the account using the address and of a registration waiting for it. Only an account's current address reaches it, not an earlier one or an address it's waiting to change to. Without an account or waiting registration for the address, they're skipped. A registration past its 24 hours counts as gone, as in `GET /admin/pending-registrations`. To lift a usual login lockout (`loginPerAccount`, 10 per address from one IP), send the `email` alone to clear it from every IP, or both `email` and `ip` to clear it from that IP only.
+Each limiter is keyed by one of these, and a request clears every limiter keyed by a field it gives (`loginPerAccount` needs the `email`, and the `ip` only to narrow it to one client IP). The limiters keyed by the account and the stored daily counts are found through the `email`: those of the account using the address and of a registration waiting for it. Only an account's current address reaches it, not an earlier one or an address it's waiting to change to. Without an account or waiting registration for the address, they're skipped. A registration past its 24 hours counts as gone, as in `GET /admin/pending-registrations`. To lift a usual login lockout (`loginPerAccount`, 10 per address from one IP), send the `email` alone to clear it from every IP, or both `email` and `ip` to clear it from that IP only.
 
 | Limiter | Key | What it limits |
 | --- | --- | --- |
