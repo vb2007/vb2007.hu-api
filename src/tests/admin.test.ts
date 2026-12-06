@@ -2598,7 +2598,11 @@ describe("Admin API Tests", (): void => {
             async (stored: number | null, effective: number): Promise<void> => {
                 const getSettings: jest.SpyInstance = jest
                     .spyOn(settingsDatabase, "getSettings")
-                    .mockResolvedValue({ id: "global", defaultUploadQuotaBytes: stored });
+                    .mockResolvedValue({
+                        id: "global",
+                        defaultUploadQuotaBytes: stored,
+                        maxFileSizeBytes: null
+                    });
 
                 try {
                     expect(await getDefaultUploadQuotaBytes()).toBe(effective);
