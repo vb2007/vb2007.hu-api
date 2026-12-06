@@ -15,6 +15,8 @@ const detectedMimeAliases: Record<string, string> = {
 
 const textExtensions: string[] = [".txt", ".md", ".csv", ".json"];
 
+const rejectedDetectedExtensions: string[] = ["mp1", "mp2"];
+
 const findByMimeType = (mimeType: string): AllowedUploadType | undefined =>
     ALLOWED_UPLOAD_TYPES.find((type) => type.mimeType === mimeType);
 
@@ -64,6 +66,10 @@ export const detectUploadType = async (
 
     if (!detected) {
         return detectTextType(filePath, originalFileName);
+    }
+
+    if (rejectedDetectedExtensions.includes(detected.ext)) {
+        return undefined;
     }
 
     return findByMimeType(detectedMimeAliases[detected.mime] ?? detected.mime);
