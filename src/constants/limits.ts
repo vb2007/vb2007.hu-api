@@ -33,6 +33,10 @@ export const UPLOAD_MAX_FILES: number = 1;
 export const UPLOAD_JSON_VALIDATION_MAX_BYTES: number = 1024 * 1024;
 export const PARTIAL_UPLOAD_MIN_AGE_MS: number = 60 * 60 * 1000;
 export const PARTIAL_UPLOAD_SWEEP_INTERVAL_MS: number = 60 * 60 * 1000;
+export const CHUNKED_UPLOAD_CHUNK_MAX_BYTES: number = 64 * 1024 * 1024;
+export const CHUNKED_UPLOADS_PER_ACCOUNT: number = 5;
+export const CHUNKED_UPLOAD_METADATA_MAX_LENGTH: number = 4096;
+export const CHUNKED_UPLOAD_MIN_AGE_MS: number = 24 * 60 * 60 * 1000;
 
 export const JSON_BODY_MAX_BYTES: number = 100 * 1024;
 export const PIPELINED_REQUESTS_MAX: number = 32;

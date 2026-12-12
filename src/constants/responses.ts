@@ -4,6 +4,7 @@ import {
     API_KEY_EXPIRY_MIN_DAYS,
     API_KEY_NAME_MAX_LENGTH,
     API_KEY_SCOPES,
+    CHUNKED_UPLOADS_PER_ACCOUNT,
     OAUTH_PARAM_MAX_LENGTH,
     OAUTH_STATUS_ENTRIES_MAX,
     PASSKEYS_PER_ACCOUNT,
@@ -249,6 +250,27 @@ export class Responses {
         static readonly unsupportedFileType: string = "This file type isn't supported.";
         static readonly quotaExceeded: string = "This upload would go over your storage quota.";
         static readonly tooManyUploads: string = `An account can have at most ${UPLOADS_PER_ACCOUNT} uploads: delete one first.`;
+        static readonly chunkedUploadNotFound: string = "There is no such chunked upload.";
+        static readonly unsupportedTusVersion: string = "Tus-Resumable must be 1.0.0.";
+        static readonly invalidUploadLength: string =
+            "Upload-Length must be a whole number of bytes from 1.";
+        static readonly invalidUploadMetadata: string =
+            "Upload-Metadata must be comma-separated pairs of a key and a base64 value, like filename <base64>.";
+        static readonly tooManyChunkedUploads: string = `An account can have at most ${CHUNKED_UPLOADS_PER_ACCOUNT} unfinished chunked uploads: finish or delete one first.`;
+        static readonly invalidChunkContentType: string =
+            "Chunks must be sent as application/offset+octet-stream.";
+        static readonly invalidUploadOffset: string =
+            "Upload-Offset must be a whole number of bytes from 0.";
+        static readonly uploadOffsetMismatch: string =
+            "Upload-Offset doesn't match the bytes received so far: send a HEAD request for the current offset.";
+        static readonly chunkLengthRequired: string = "A chunk needs a Content-Length.";
+        static readonly chunkBeyondUploadLength: string =
+            "The chunk goes past the Upload-Length of the chunked upload.";
+        static readonly chunkedUploadBusy: string =
+            "Another request is already writing to this chunked upload.";
+        static chunkTooLarge(maxBytes: number): string {
+            return `A chunk can be at most ${sizeLimit(maxBytes)}.`;
+        }
         static fileTooLarge(maxBytes: number): string {
             return `The file is larger than the ${sizeLimit(maxBytes)} limit.`;
         }

@@ -27,6 +27,7 @@ One key with the three scopes works in all three files. The routes need no login
 
 ## Notes
 
+- The upload file sends one `POST /upload`, so behind Cloudflare it can't take a file over 100 MB (Free and Pro plans), whatever the account's file size limit is: Cloudflare answers an HTML `413`. Bigger files need the resumable [chunked uploads](../README.md#chunked-uploads), which ShareX can't do.
 - The paste file puts ShareX's `{input}` into a JSON string. Plain text works; if text with quotes or line breaks arrives mangled, send it with the upload file instead, which stores it as a `.txt` file (`text/plain` is an allowed type). A paste has to fit the paste length limit (`PASTE_MAX_LENGTH`).
 - ShareX opens a deletion URL with `GET`, which can't delete anything here, so the files have none.
 - A key sends `Authorization` on every call, so rejected keys count toward the [API key limit](./api-keys.md#authenticating-with-a-key).
