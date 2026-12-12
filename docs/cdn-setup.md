@@ -51,6 +51,8 @@ Cloudflare caches by file extension, so private files could end up in its edge c
 - **When:** hostname equals `cdn.vb2007.hu` and URI path starts with `/useruploads/`
 - **Then:** cache eligibility **Bypass cache**
 
+Cloudflare also refuses request bodies over 100 MB on the Free and Pro plans (200 MB on Business), for the API's hostname and the tunnel too. Uploads over that go through the API's chunked uploads (see the [README](../README.md#chunked-uploads)) instead of a single `POST /upload`. Check the current limit under **Network** in the dashboard. A grey-cloud (DNS-only) hostname would skip it, but it would also publish the server's address, which the tunnel hides.
+
 ## Checking it
 
 ```sh

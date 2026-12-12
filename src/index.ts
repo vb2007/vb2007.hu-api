@@ -33,7 +33,15 @@ const corsOriginUrls: string[] = parseCorsOrigins(process.env.CORS_ORIGIN_URLS);
 const corsOptions = {
     origin: corsOriginUrls,
     credentials: true,
-    exposedHeaders: ["Retry-After", "WWW-Authenticate"]
+    exposedHeaders: [
+        "Retry-After",
+        "WWW-Authenticate",
+        "Location",
+        "Upload-Offset",
+        "Upload-Length",
+        "Tus-Resumable",
+        "Tus-Version"
+    ]
 };
 
 const app: express.Express = express();
