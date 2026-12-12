@@ -10,7 +10,10 @@ const detectedMimeAliases: Record<string, string> = {
     "audio/x-flac": "audio/flac",
     "audio/x-wav": "audio/wav",
     "audio/x-m4a": "audio/mp4",
-    "audio/ogg; codecs=opus": "audio/ogg"
+    "audio/ogg; codecs=opus": "audio/ogg",
+    "image/heif": "image/heic",
+    "image/heic-sequence": "image/heic",
+    "image/heif-sequence": "image/heic"
 };
 
 const textExtensions: string[] = [".txt", ".md", ".csv", ".json"];
