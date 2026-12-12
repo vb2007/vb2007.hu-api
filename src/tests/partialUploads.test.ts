@@ -48,6 +48,26 @@ describe("Partial Upload Removal Tests", (): void => {
         expect(fs.existsSync(partial)).toBe(false);
     });
 
+    it("removes chunked upload files only once they are a day old", async (): Promise<void> => {
+        const dayMs: number = 24 * 60 * 60 * 1000;
+        const twoDaysAgo: Date = new Date(Date.now() - 2 * dayMs);
+        const staleId: string = newId();
+        const idleId: string = newId();
+        const stale: string[] = [
+            await writeFile(path.join(userUploadDir, `${staleId}~chunked`), twoDaysAgo),
+            await writeFile(path.join(userUploadDir, `${staleId}~chunked.json`), twoDaysAgo)
+        ];
+        const idle: string[] = [
+            await writeFile(path.join(userUploadDir, `${idleId}~chunked`)),
+            await writeFile(path.join(userUploadDir, `${idleId}~chunked.json`))
+        ];
+
+        await removePartialUploads(uploadDir, minAgeMs);
+
+        expect(stale.some((file) => fs.existsSync(file))).toBe(false);
+        expect(idle.every((file) => fs.existsSync(file))).toBe(true);
+    });
+
     it("keeps old completed upload files, even without a record", async (): Promise<void> => {
         const completed: string = await writeFile(path.join(userUploadDir, `${newId()}.png`));
         const legacyPartialExtension: string = await writeFile(
