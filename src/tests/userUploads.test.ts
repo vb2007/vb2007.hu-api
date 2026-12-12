@@ -61,6 +61,41 @@ const formPart = (name: string, filename?: string): string =>
 
 const testJpeg: Buffer = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
 
+const storedZip = (entries: Record<string, string>): Buffer =>
+    Buffer.concat(
+        Object.entries(entries).map(([name, content]) => {
+            const header: Buffer = Buffer.alloc(30);
+            header.writeUInt32LE(0x04034b50, 0);
+            header.writeUInt16LE(20, 4);
+            header.writeUInt32LE(content.length, 18);
+            header.writeUInt32LE(content.length, 22);
+            header.writeUInt16LE(name.length, 26);
+            return Buffer.concat([header, Buffer.from(name), Buffer.from(content)]);
+        })
+    );
+
+const openXmlZip = (part: string, contentType: string): Buffer =>
+    storedZip({
+        "[Content_Types].xml": `<Types><Override PartName="/${part}" ContentType="application/vnd.openxmlformats-officedocument.${contentType}.main+xml"/></Types>`,
+        [part]: "<x/>"
+    });
+
+const ebml = (docType: string): Buffer =>
+    Buffer.concat([
+        Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x80 | (docType.length + 3), 0x42, 0x82]),
+        Buffer.from([0x80 | docType.length]),
+        Buffer.from(docType),
+        Buffer.alloc(32)
+    ]);
+
+const padded = (...head: (string | number[])[]): Buffer =>
+    Buffer.concat([
+        ...head.map((part) =>
+            typeof part === "string" ? Buffer.from(part, "latin1") : Buffer.from(part)
+        ),
+        Buffer.alloc(32)
+    ]);
+
 const jsonOfSize = (size: number): Buffer => {
     const content: Buffer = Buffer.alloc(size, " ");
     content.write("1", size - 1);
@@ -1159,6 +1194,134 @@ describe("User Uploads API Tests", (): void => {
                 Buffer.alloc(413)
             ]);
             await expectStored(Buffer.concat([frame, frame]), "song.mp3", "audio/mpeg", ".mp3");
+        });
+
+        it.each([
+            ["a Matroska video", ebml("matroska"), "movie.mkv", "video/matroska", ".mkv"],
+            ["a WebM video", ebml("webm"), "movie.webm", "video/webm", ".webm"],
+            [
+                "a Matroska video named .mp4",
+                ebml("matroska"),
+                "movie.mp4",
+                "video/matroska",
+                ".mkv"
+            ],
+            [
+                "an AVI video",
+                padded("RIFF", [0, 16, 0, 0], "AVI LIST"),
+                "clip.avi",
+                "video/vnd.avi",
+                ".avi"
+            ],
+            [
+                "an M4V video",
+                padded([0, 0, 0, 24], "ftypM4V ", [0, 0, 0, 0], "M4V isom"),
+                "clip.m4v",
+                "video/x-m4v",
+                ".m4v"
+            ],
+            [
+                "a 3GP video",
+                padded([0, 0, 0, 24], "ftyp3gp4", [0, 0, 0, 0], "isom3gp4"),
+                "clip.3gp",
+                "video/3gpp",
+                ".3gp"
+            ],
+            [
+                "an AAC audio file",
+                padded([0xff, 0xf1, 0x50, 0x80, 0x01, 0x1f, 0xfc]),
+                "song.aac",
+                "audio/aac",
+                ".aac"
+            ],
+            ["a BMP image", padded("BM"), "image.bmp", "image/bmp", ".bmp"],
+            ["a TIFF image", padded("II*", [0]), "image.tif", "image/tiff", ".tiff"],
+            ["an ICO image", padded([0, 0, 1, 0]), "icon.ico", "image/x-icon", ".ico"],
+            [
+                "a HEIC image",
+                padded([0, 0, 0, 24], "ftypheic", [0, 0, 0, 0], "heicmif1"),
+                "photo.heic",
+                "image/heic",
+                ".heic"
+            ],
+            [
+                "a HEIF image",
+                padded([0, 0, 0, 24], "ftypmif1", [0, 0, 0, 0], "mif1heic"),
+                "photo.heif",
+                "image/heic",
+                ".heic"
+            ],
+            [
+                "a DOCX document",
+                openXmlZip("word/document.xml", "wordprocessingml.document"),
+                "doc.docx",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                ".docx"
+            ],
+            [
+                "an XLSX document",
+                openXmlZip("xl/workbook.xml", "spreadsheetml.sheet"),
+                "sheet.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                ".xlsx"
+            ],
+            [
+                "a PPTX document",
+                openXmlZip("ppt/presentation.xml", "presentationml.presentation"),
+                "deck.pptx",
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                ".pptx"
+            ],
+            [
+                "an ODT document",
+                storedZip({ mimetype: "application/vnd.oasis.opendocument.text" }),
+                "doc.odt",
+                "application/vnd.oasis.opendocument.text",
+                ".odt"
+            ],
+            [
+                "an EPUB book",
+                storedZip({ mimetype: "application/epub+zip" }),
+                "book.epub",
+                "application/epub+zip",
+                ".epub"
+            ],
+            [
+                "a RAR archive",
+                padded("Rar!", [0x1a, 0x07, 0x00]),
+                "files.rar",
+                "application/x-rar-compressed",
+                ".rar"
+            ],
+            ["a BZip2 archive", padded("BZh91AY&SY"), "files.bz2", "application/x-bzip2", ".bz2"],
+            ["an XZ archive", padded([0xfd], "7zXZ", [0]), "files.xz", "application/x-xz", ".xz"],
+            [
+                "a Zstandard archive",
+                padded([0x28, 0xb5, 0x2f, 0xfd]),
+                "files.zst",
+                "application/zstd",
+                ".zst"
+            ]
+        ])(
+            "should store %s",
+            async (
+                _name: string,
+                content: Buffer,
+                fileName: string,
+                mimeType: string,
+                extension: string
+            ): Promise<void> => {
+                await expectStored(content, fileName, mimeType, extension);
+            }
+        );
+
+        it("should store a plain zip named .docx as .zip", async (): Promise<void> => {
+            await expectStored(
+                storedZip({ "notes.txt": "hello" }),
+                "doc.docx",
+                "application/zip",
+                ".zip"
+            );
         });
 
         it("should accept a UTF-8 .md file as text/markdown", async (): Promise<void> => {
