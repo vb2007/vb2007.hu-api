@@ -40,7 +40,9 @@ export const untrackUploadInFlightOnClose = (req: express.Request): void => {
 };
 
 const isFileOfUpload = (fileName: string, uploadId: string): boolean =>
-    fileName === partialUploadFileName(uploadId) || fileName.startsWith(`${uploadId}.`);
+    fileName === partialUploadFileName(uploadId) ||
+    fileName === `${uploadId}~chunked` ||
+    fileName.startsWith(`${uploadId}.`);
 
 const removeUploadInFlight = (req: express.Request): void => {
     try {

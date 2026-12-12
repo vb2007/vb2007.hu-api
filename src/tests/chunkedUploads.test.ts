@@ -332,7 +332,11 @@ describe("Chunked Uploads API Tests", (): void => {
                 .expect(200);
             expect(details.body.upload.id).toBe(id);
 
-            await head(user.cookie, id).expect(404);
+            const finished: supertest.Response = await head(user.cookie, id).expect(200);
+            expect(finished.headers["upload-offset"]).toBe("3000");
+            expect(finished.headers["upload-length"]).toBe("3000");
+            await head(other.cookie, id).expect(404);
+            await patch(user.cookie, id, 3000, Buffer.alloc(1)).expect(404);
         });
 
         it("should keep the visibility given in the metadata", async (): Promise<void> => {

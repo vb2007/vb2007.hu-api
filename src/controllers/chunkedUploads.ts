@@ -23,8 +23,10 @@ import {
     stopWriting,
     touchChunkedUpload
 } from "../helpers/chunkedUploads";
+import { getUploadById } from "../database/userUploads";
 import { withLock } from "../helpers/lock";
 import { newObjectId } from "../helpers/prisma";
+import { trackUploadInFlight, untrackUploadInFlightOnClose } from "../helpers/partialUploads";
 import { answerAndClose } from "../helpers/requestBody";
 import { findUploadLimitRejection, getMaxFileSizeBytes } from "../helpers/uploadQuota";
 import { isUploadFileName, isUploadVisibility, userUploadDir } from "../helpers/userUploads";
@@ -48,6 +50,16 @@ const findOwnChunkedUpload = (req: express.Request): Promise<ChunkedUpload | und
     isUploadId(req.params.id)
         ? findChunkedUpload(get(req, "identity._id"), req.params.id)
         : Promise.resolve(undefined);
+
+const findFinishedUpload = async (req: express.Request) => {
+    if (!isUploadId(req.params.id)) {
+        return undefined;
+    }
+
+    const upload = await getUploadById(req.params.id);
+
+    return upload?.uploadedBy.toString() === String(get(req, "identity._id")) ? upload : undefined;
+};
 
 export const createChunkedUpload = async (
     req: express.Request,
@@ -124,14 +136,15 @@ export const getChunkedUpload = async (
 ) => {
     try {
         const chunkedUpload: ChunkedUpload | undefined = await findOwnChunkedUpload(req);
+        const finished = chunkedUpload ? undefined : await findFinishedUpload(req);
 
-        if (!chunkedUpload) {
+        if (!chunkedUpload && !finished) {
             return res.status(404).json({ error: Responses.UserUploads.chunkedUploadNotFound });
         }
 
         res.set({
-            "Upload-Offset": String(chunkedUpload.offset),
-            "Upload-Length": String(chunkedUpload.length),
+            "Upload-Offset": String(chunkedUpload?.offset ?? finished.fileSize),
+            "Upload-Length": String(chunkedUpload?.length ?? finished.fileSize),
             "Cache-Control": "no-store"
         });
 
@@ -284,6 +297,9 @@ export const appendChunk = async (
             originalname: current.fileName,
             size: offset
         } as Express.Multer.File;
+
+        trackUploadInFlight(req);
+        untrackUploadInFlightOnClose(req);
 
         return next();
     } catch (error) {

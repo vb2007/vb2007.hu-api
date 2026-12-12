@@ -5,7 +5,10 @@ import { verifyUploadType } from "../middlewares";
 import {
     partialUploadFileName,
     removePartialUploads,
-    removePartialUploadsFromUploadDir
+    removePartialUploadsFromUploadDir,
+    removeUploadsInFlight,
+    trackUploadInFlight,
+    untrackUploadInFlight
 } from "../helpers/partialUploads";
 import { TestUser, createTestUser } from "./helpers/testUsers";
 import { newObjectId } from "../helpers/prisma";
@@ -66,6 +69,20 @@ describe("Partial Upload Removal Tests", (): void => {
 
         expect(stale.some((file) => fs.existsSync(file))).toBe(false);
         expect(idle.every((file) => fs.existsSync(file))).toBe(true);
+    });
+
+    it("removes the file of a finishing chunked upload that is in flight", async (): Promise<void> => {
+        const uploadId: string = newId();
+        const chunked: string = await writeFile(
+            path.join(process.env.UPLOAD_DISK_DIRECTORY, user.id, `${uploadId}~chunked`)
+        );
+        const finishing = { uploadId, identity: { _id: user.id } } as express.Request;
+
+        trackUploadInFlight(finishing);
+        removeUploadsInFlight();
+        untrackUploadInFlight(finishing);
+
+        expect(fs.existsSync(chunked)).toBe(false);
     });
 
     it("keeps old completed upload files, even without a record", async (): Promise<void> => {
