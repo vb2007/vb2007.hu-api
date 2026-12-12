@@ -31,6 +31,9 @@ const userDirOf = (userId: string): string => path.join(process.env.UPLOAD_DISK_
 const listUserDir = (userId: string): string[] =>
     fs.existsSync(userDirOf(userId)) ? fs.readdirSync(userDirOf(userId)).sort() : [];
 
+const storedFileOf = (userId: string, id: string, extension: string): Buffer =>
+    fs.readFileSync(path.join(userDirOf(userId), `${id}${extension}`));
+
 const filesOf = (userId: string, id: string): string[] =>
     listUserDir(userId).filter((fileName) => fileName.startsWith(id));
 
@@ -324,7 +327,7 @@ describe("Chunked Uploads API Tests", (): void => {
                 visibility: "private"
             });
             expect(filesOf(user.id, id)).toEqual([`${id}.png`]);
-            expect(fs.readFileSync(path.join(userDirOf(user.id), `${id}.png`))).toEqual(content);
+            expect(storedFileOf(user.id, id, ".png").equals(content)).toBe(true);
 
             const details: supertest.Response = await request(TestData.apiURL)
                 .get(`/upload/${id}`)
@@ -381,7 +384,7 @@ describe("Chunked Uploads API Tests", (): void => {
 
             await patch(user.cookie, id, offset, content.subarray(offset)).expect(201);
 
-            expect(fs.readFileSync(path.join(userDirOf(user.id), `${id}.png`))).toEqual(content);
+            expect(storedFileOf(user.id, id, ".png").equals(content)).toBe(true);
         });
 
         it("should answer 423 while another request is writing to the session", async (): Promise<void> => {
@@ -604,7 +607,7 @@ describe("Chunked Uploads API Tests", (): void => {
 
             const id: string = uploadUrl.split("/").pop();
 
-            expect(fs.readFileSync(path.join(userDirOf(user.id), `${id}.png`))).toEqual(content);
+            expect(storedFileOf(user.id, id, ".png").equals(content)).toBe(true);
 
             const details: supertest.Response = await request(TestData.apiURL)
                 .get(`/upload/${id}`)
