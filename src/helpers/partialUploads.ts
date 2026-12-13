@@ -4,10 +4,15 @@ import path from "path";
 import { get } from "lodash";
 
 import { userUploadDir } from "./userUploads";
-import { PARTIAL_UPLOAD_MIN_AGE_MS, PARTIAL_UPLOAD_SWEEP_INTERVAL_MS } from "../constants/limits";
+import {
+    CHUNKED_UPLOAD_MIN_AGE_MS,
+    PARTIAL_UPLOAD_MIN_AGE_MS,
+    PARTIAL_UPLOAD_SWEEP_INTERVAL_MS
+} from "../constants/limits";
 
 const userIdPattern: RegExp = /^[0-9a-f]{24}$/;
 const partialUploadPattern: RegExp = /^[0-9a-f]{24}~partial$/;
+const chunkedUploadPattern: RegExp = /^[0-9a-f]{24}~chunked(\.json)?$/;
 
 export const partialUploadFileName = (uploadId: string): string => `${uploadId}~partial`;
 
@@ -35,7 +40,9 @@ export const untrackUploadInFlightOnClose = (req: express.Request): void => {
 };
 
 const isFileOfUpload = (fileName: string, uploadId: string): boolean =>
-    fileName === partialUploadFileName(uploadId) || fileName.startsWith(`${uploadId}.`);
+    fileName === partialUploadFileName(uploadId) ||
+    fileName === `${uploadId}~chunked` ||
+    fileName.startsWith(`${uploadId}.`);
 
 const removeUploadInFlight = (req: express.Request): void => {
     try {
@@ -79,28 +86,46 @@ const removeIfOlderThan = async (filePath: string, cutoffMs: number): Promise<vo
     }
 };
 
-const removePartialUploadsIn = async (uploadDir: string, cutoffMs: number): Promise<void> => {
+const removePartialUploadsIn = async (
+    uploadDir: string,
+    cutoffMs: number,
+    chunkedCutoffMs: number
+): Promise<void> => {
     const fileNames: string[] = await fs.promises.readdir(uploadDir).catch(ignoreMissing([]));
 
     for (const fileName of fileNames) {
-        if (partialUploadPattern.test(fileName)) {
-            await removeIfOlderThan(path.join(uploadDir, fileName), cutoffMs).catch(
+        const cutoff: number | undefined = partialUploadPattern.test(fileName)
+            ? cutoffMs
+            : chunkedUploadPattern.test(fileName)
+              ? chunkedCutoffMs
+              : undefined;
+
+        if (cutoff !== undefined) {
+            await removeIfOlderThan(path.join(uploadDir, fileName), cutoff).catch(
                 (error: unknown): void => console.error("Removing a partial upload failed:", error)
             );
         }
     }
 };
 
-export const removePartialUploads = async (baseDir: string, minAgeMs: number): Promise<void> => {
-    const cutoffMs: number = Date.now() - minAgeMs;
+export const removePartialUploads = async (
+    baseDir: string,
+    minAgeMs: number,
+    chunkedMinAgeMs: number = CHUNKED_UPLOAD_MIN_AGE_MS
+): Promise<void> => {
+    const now: number = Date.now();
     const entries: fs.Dirent[] = await fs.promises
         .readdir(baseDir, { withFileTypes: true })
         .catch(ignoreMissing([]));
 
     for (const entry of entries) {
         if (entry.isDirectory() && userIdPattern.test(entry.name)) {
-            await removePartialUploadsIn(path.join(baseDir, entry.name), cutoffMs).catch(
-                (error: unknown): void => console.error("Reading an upload folder failed:", error)
+            await removePartialUploadsIn(
+                path.join(baseDir, entry.name),
+                now - minAgeMs,
+                now - chunkedMinAgeMs
+            ).catch((error: unknown): void =>
+                console.error("Reading an upload folder failed:", error)
             );
         }
     }

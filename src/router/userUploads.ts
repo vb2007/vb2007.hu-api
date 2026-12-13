@@ -10,6 +10,13 @@ import {
     listUploads
 } from "../controllers/userUploads";
 import {
+    appendChunk,
+    createChunkedUpload,
+    deleteChunkedUpload,
+    getChunkedUpload,
+    requireTusVersion
+} from "../controllers/chunkedUploads";
+import {
     isAuthenticatedWith,
     isUploadOwner,
     handleUpload,
@@ -29,6 +36,33 @@ export default (router: express.Router): void => {
         checkUploadQuota,
         verifyUploadType,
         uploadFile
+    );
+    router.post(
+        "/upload/chunked",
+        isAuthenticatedWith("uploads:write"),
+        requireTusVersion,
+        createChunkedUpload
+    );
+    router.head(
+        "/upload/chunked/:id",
+        isAuthenticatedWith("uploads:write"),
+        requireTusVersion,
+        getChunkedUpload
+    );
+    router.patch(
+        "/upload/chunked/:id",
+        isAuthenticatedWith("uploads:write"),
+        requireTusVersion,
+        appendChunk,
+        checkUploadQuota,
+        verifyUploadType,
+        uploadFile
+    );
+    router.delete(
+        "/upload/chunked/:id",
+        isAuthenticatedWith("uploads:write"),
+        requireTusVersion,
+        deleteChunkedUpload
     );
     router.patch("/upload/:id", isAuthenticatedWith("uploads:write"), isUploadOwner, updateUpload);
     router.delete("/upload/:id", isAuthenticatedWith("uploads:write"), isUploadOwner, deleteUpload);

@@ -5,7 +5,10 @@ import { verifyUploadType } from "../middlewares";
 import {
     partialUploadFileName,
     removePartialUploads,
-    removePartialUploadsFromUploadDir
+    removePartialUploadsFromUploadDir,
+    removeUploadsInFlight,
+    trackUploadInFlight,
+    untrackUploadInFlight
 } from "../helpers/partialUploads";
 import { TestUser, createTestUser } from "./helpers/testUsers";
 import { newObjectId } from "../helpers/prisma";
@@ -46,6 +49,40 @@ describe("Partial Upload Removal Tests", (): void => {
         await removePartialUploads(uploadDir, minAgeMs);
 
         expect(fs.existsSync(partial)).toBe(false);
+    });
+
+    it("removes chunked upload files only once they are a day old", async (): Promise<void> => {
+        const dayMs: number = 24 * 60 * 60 * 1000;
+        const twoDaysAgo: Date = new Date(Date.now() - 2 * dayMs);
+        const staleId: string = newId();
+        const idleId: string = newId();
+        const stale: string[] = [
+            await writeFile(path.join(userUploadDir, `${staleId}~chunked`), twoDaysAgo),
+            await writeFile(path.join(userUploadDir, `${staleId}~chunked.json`), twoDaysAgo)
+        ];
+        const idle: string[] = [
+            await writeFile(path.join(userUploadDir, `${idleId}~chunked`)),
+            await writeFile(path.join(userUploadDir, `${idleId}~chunked.json`))
+        ];
+
+        await removePartialUploads(uploadDir, minAgeMs);
+
+        expect(stale.some((file) => fs.existsSync(file))).toBe(false);
+        expect(idle.every((file) => fs.existsSync(file))).toBe(true);
+    });
+
+    it("removes the file of a finishing chunked upload that is in flight", async (): Promise<void> => {
+        const uploadId: string = newId();
+        const chunked: string = await writeFile(
+            path.join(process.env.UPLOAD_DISK_DIRECTORY, user.id, `${uploadId}~chunked`)
+        );
+        const finishing = { uploadId, identity: { _id: user.id } } as express.Request;
+
+        trackUploadInFlight(finishing);
+        removeUploadsInFlight();
+        untrackUploadInFlight(finishing);
+
+        expect(fs.existsSync(chunked)).toBe(false);
     });
 
     it("keeps old completed upload files, even without a record", async (): Promise<void> => {
