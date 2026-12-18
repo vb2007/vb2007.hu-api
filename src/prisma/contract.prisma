@@ -197,6 +197,15 @@ model OauthCode {
   @@index([expiresAt], map: "expiresAt_1", expireAfterSeconds: 0)
 }
 
+model OauthAccessToken {
+  id        String   @id @map("_id")
+  clientId  String
+  userId    ObjectId
+  expiresAt Date
+  @@map("oauthaccesstokens")
+  @@index([expiresAt], map: "expiresAt_1", expireAfterSeconds: 0)
+}
+
 model Setting {
   id                      String  @id @map("_id")
   defaultUploadQuotaBytes Double?
