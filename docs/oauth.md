@@ -57,17 +57,21 @@ Apps sign users in with the OAuth 2.0 authorization code flow (RFC 6749) and PKC
     grant_type=authorization_code&code=<code>&redirect_uri=<the same redirect_uri>&code_verifier=<verifier>
     ```
 
-    It answers the identity with `Cache-Control: no-store`, and the app checks the `nonce` against its own:
+    It answers the identity and an [access token](#access-tokens) with `Cache-Control: no-store`, and the app checks the `nonce` against its own:
 
     ```json
-    { "sub": "6745a1f2c3d4e5f601234567", "email": "user@example.com", "email_verified": true, "username": "someone", "isSuperuser": false, "nonce": "<nonce>" }
+    { "sub": "6745a1f2c3d4e5f601234567", "email": "user@example.com", "email_verified": true, "username": "someone", "isSuperuser": false, "nonce": "<nonce>", "access_token": "<access token>", "token_type": "Bearer", "expires_in": 300 }
     ```
 
-    `sub` is the account id, the same `id` [`POST /oauth/accounts/status`](#post-oauthaccountsstatus) answers. There's no access or ID token: the app keeps its own session for the user. The exchange creates or changes no session on vb2007.hu.
+    `sub` is the account id, the same `id` [`POST /oauth/accounts/status`](#post-oauthaccountsstatus) answers. An app can take the identity from this answer, or, as standard OAuth 2.0 clients do, send the `access_token` to [`GET /oauth/userinfo`](#get-oauthuserinfo) for it. There's no ID token or refresh token: the app keeps its own session for the user. The exchange creates or changes no session on vb2007.hu.
 
 ### Codes
 
 A code is 32 random bytes as base64url. Only its SHA-256 is stored, in the `oauthcodes` collection (`_id` the hash, with the client id, the `redirect_uri`, the `code_challenge`, the `nonce`, the account id and `expiresAt`), and MongoDB's TTL index removes it after it expires. It is valid for 60 seconds and works once: whenever an exchange sends a single `code`, it is deleted before anything else is checked, so a failed exchange uses it up too, even one by another client or with a wrong `grant_type`. Suspending the account (or lifting a suspension) deletes its codes.
+
+### Access tokens
+
+An access token is made and stored like a code: 32 random bytes as base64url, with only its SHA-256 kept, in the `oauthaccesstokens` collection (`_id` the hash, with the client id, the account id and `expiresAt`), which MongoDB's TTL index removes after it expires. It is valid for 5 minutes (`expires_in`, in seconds), only for [`GET /oauth/userinfo`](#get-oauthuserinfo), and works any number of times until then. It isn't a session or an API key: no other route takes it. Suspending the account (or lifting a suspension) deletes its tokens, and a token whose account was deleted or is suspended stops working at once.
 
 ### Token errors
 
@@ -83,7 +87,7 @@ Wrong client credentials answer `401 invalid_client`, like every client route.
 
 ## Client authentication
 
-A client sends its id and secret as HTTP Basic credentials, `Authorization: Basic base64(<id>:<secret>)`, on every request (`authenticateClient` in `src/middlewares/index.ts`, which sets `req.oauthClient`). Missing, malformed, unknown or wrong credentials answer `401` with `WWW-Authenticate: Basic realm="vb2007.hu"` and the RFC 6749 §5.2 body `{ "error": "invalid_client", "error_description": "…" }`, which OAuth client libraries read. A session cookie or an API key doesn't count.
+A client sends its id and secret as HTTP Basic credentials, `Authorization: Basic base64(<id>:<secret>)`, on every request but [`GET /oauth/userinfo`](#get-oauthuserinfo), which takes an access token instead (`authenticateClient` in `src/middlewares/index.ts`, which sets `req.oauthClient`). Missing, malformed, unknown or wrong credentials answer `401` with `WWW-Authenticate: Basic realm="vb2007.hu"` and the RFC 6749 §5.2 body `{ "error": "invalid_client", "error_description": "…" }`, which OAuth client libraries read. A session cookie or an API key doesn't count.
 
 ## Endpoints
 
@@ -109,6 +113,19 @@ It answers one entry per requested item, the `emails` first, then the `subs`, ea
 - E-mail addresses are matched trimmed and lowercase, like logins. A `sub` is matched ignoring case, and its entry echoes it as sent while `id` is always lowercase, so an app should store and send the `id`. A `sub` that isn't a 24 character hex id just doesn't exist.
 - An account that doesn't exist answers `{ "email" | "sub", "exists": false }`. `suspendedAt` is when the account was suspended, `null` when it isn't. Nothing else about the account is shown.
 - A body that isn't an object, lists that aren't lists of strings, or no or over 200 entries answer `400`.
+
+### `GET /oauth/userinfo`
+
+Answers the identity of an [access token](#access-tokens)'s account, as OAuth 2.0 clients read it after the token exchange. It takes the token as `Authorization: Bearer <access_token>` (RFC 6750), never client credentials, a session cookie or an API key, and answers with `Cache-Control: no-store`:
+
+```json
+{ "sub": "6745a1f2c3d4e5f601234567", "email": "user@example.com", "email_verified": true, "username": "someone", "isSuperuser": false }
+```
+
+The fields are the token answer's without the `nonce`, read from the account at the time of the request. Anything else answers `401` with `{ error }` and a `WWW-Authenticate` header:
+
+- no `Authorization` header: `WWW-Authenticate: Bearer` (`Send the access token from POST /oauth/token as Authorization: Bearer <access_token>.`);
+- a token that isn't a Bearer token of 43 base64url characters, an unknown or expired token, or one whose account was deleted or is suspended: `WWW-Authenticate: Bearer error="invalid_token"` (`The access token is malformed, unknown or expired, or its account was deleted or suspended.`).
 
 ### `POST /oauth/introspect`
 
@@ -143,6 +160,8 @@ The numbers are in `src/constants/limits.ts` and the limiters in `src/middleware
 - Each client can fail 200 `POST /oauth/token` exchanges (the [token errors](#token-errors) above, not invalid JSON) per 15 minutes (`tokenExchangesPerClient`, keyed by the client id). Failures over the limit answer `429` instead of `400`; valid exchanges are never limited, so junk codes sent to an app's callback can't block its users' sign-ins. Cleared by `DELETE /admin/rate-limits` with the `clientId`.
 - Each account can send 30 `POST /oauth/authorize` requests a minute, whatever their answer (`authorizationsPerAccount`), cleared by `DELETE /admin/rate-limits` with the account's `email`.
 - `POST /oauth/introspect`'s inactive checks count 1000 per client per 15 minutes (`inactiveIntrospectionsPerClient`, keyed by the client id, cleared by `DELETE /admin/rate-limits` with the `clientId`). Inactive checks over the limit answer `429` (`Too many inactive tokens were checked by this client: try again later.`) until the window ends; active ones are never limited, so a live key holding the client's scope keeps working however many bad ones came before it. Tokens that aren't shaped like a key (they never reach the database) and `400`s aren't counted. Counting per client rather than per client IP (all of an app's checks come from its server) keeps one user's bad key from costing other users anything, and its own budget keeps junk keys from blocking the client's other routes. An app should still check the token's shape (`vbk_` and 43 base64url characters) before asking and cache inactive answers as well as active ones, so junk keys don't use up its budget.
+
+- Rejected `GET /oauth/userinfo` access tokens (the `invalid_token` answers, not a missing header) count 100 per client IP per 15 minutes (`accessTokenChecksPerIp`). Rejected tokens over the limit answer `429` instead of `401`; valid tokens are never limited, so an app's server keeps reading identities while junk tokens are refused. Cleared by `DELETE /admin/rate-limits` with the `ip`.
 
 All of them answer `429` with `{ error, retryAfter }`, a `Retry-After` header and the `RateLimit` headers, like the other limiters. Since valid credentials skip `clientChecksPerIp`, their answers carry only the per-client limiter's `RateLimit` and `RateLimit-Policy` headers, which on `POST /oauth/introspect` only its inactive answers have.
 

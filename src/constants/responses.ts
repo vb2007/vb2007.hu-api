@@ -446,5 +446,9 @@ export class Responses {
         static readonly missingToken: string = "Send the API key to check as token, a string.";
         static readonly tooManyInactiveTokens: string =
             "Too many inactive tokens were checked by this client: try again later.";
+        static readonly missingAccessToken: string =
+            "Send the access token from POST /oauth/token as Authorization: Bearer <access_token>.";
+        static readonly invalidAccessToken: string =
+            "The access token is malformed, unknown or expired, or its account was deleted or suspended.";
     };
 }

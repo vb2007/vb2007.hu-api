@@ -67,6 +67,10 @@ Runs `ensureIndexes` again, which adds the `authentication.sessionToken_1` index
 
 Runs `ensureIndexes` again, which creates the `oauthcodes` collection's TTL index `expiresAt_1` (`expireAfterSeconds: 0`) for the [OAuth authorization codes](./oauth.md#sign-in-with-vb2007hu) and changes nothing else. MongoDB deletes a code within about a minute after it expires; until then the token exchange ignores it. The collection is new, so building the index can't fail on existing data, and the previous release never reads it.
 
+## 013-oauth-access-tokens
+
+Runs `ensureIndexes` again, which creates the `oauthaccesstokens` collection's TTL index `expiresAt_1` (`expireAfterSeconds: 0`) for the [OAuth access tokens](./oauth.md#access-tokens) and changes nothing else. MongoDB deletes a token within about a minute after it expires; until then `GET /oauth/userinfo` ignores it. The collection is new, so building the index can't fail on existing data, and the previous release never reads it.
+
 ## History
 
 Migrations `001` to `008` ran on production through the Mongoose migration runner, before the switch to Prisma, and were then removed. Their names stay recorded in the production `migrations` collection, so don't reuse them.

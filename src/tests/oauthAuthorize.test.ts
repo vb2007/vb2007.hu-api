@@ -4,6 +4,8 @@ import supertest from "supertest";
 import { TestData } from "../constants/testData";
 import { Responses } from "../constants/responses";
 import {
+    FAILED_ATTEMPTS_PER_IP,
+    OAUTH_ACCESS_TOKEN_SECONDS,
     OAUTH_AUTHORIZATIONS_PER_ACCOUNT,
     OAUTH_PARAM_MAX_LENGTH,
     OAUTH_TOKEN_FORM_MAX_BYTES
@@ -408,7 +410,10 @@ describeWithOauthClients("OAuth authorization code flow", (): void => {
                 email_verified: true,
                 username: exchanger.username,
                 isSuperuser: false,
-                nonce: params.nonce
+                nonce: params.nonce,
+                access_token: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+                token_type: "Bearer",
+                expires_in: OAUTH_ACCESS_TOKEN_SECONDS
             });
 
             expectTokenError(
@@ -667,5 +672,163 @@ describeWithOauthClients("OAuth authorization code flow", (): void => {
 
             expect(response.body).toEqual({ error: Responses.requestTooLarge });
         });
+    });
+
+    describe("GET /oauth/userinfo", (): void => {
+        let holder: TestUser;
+
+        const userinfoRequest = (
+            authorization?: string,
+            clientIp: string = isolatedClientIp()
+        ): supertest.Test => {
+            const test: supertest.Test = request(TestData.apiURL)
+                .get("/oauth/userinfo")
+                .set("X-Forwarded-For", clientIp);
+
+            return authorization === undefined ? test : test.set("Authorization", authorization);
+        };
+
+        const issueAccessToken = async (cookie: string): Promise<string> => {
+            const { verifier, challenge } = pkcePair();
+            const code: string = await issueCode(cookie, challenge);
+            const response: supertest.Response = await tokenRequest(
+                exchange(code, verifier)
+            ).expect(200);
+
+            return response.body.access_token;
+        };
+
+        const expectInvalidToken = (response: supertest.Response): void => {
+            expect(response.status).toBe(401);
+            expect(response.headers["www-authenticate"]).toBe('Bearer error="invalid_token"');
+            expect(response.headers["cache-control"]).toBe("no-store");
+            expect(response.body).toEqual({ error: Responses.OAuth.invalidAccessToken });
+        };
+
+        beforeAll(async (): Promise<void> => {
+            holder = await createTestUser("oau");
+        });
+
+        it("should answer the token's identity as often as asked", async (): Promise<void> => {
+            const token: string = await issueAccessToken(holder.cookie);
+
+            for (let attempt: number = 0; attempt < 2; attempt++) {
+                const response: supertest.Response = await userinfoRequest(
+                    `Bearer ${token}`
+                ).expect(200);
+
+                expect(response.headers["content-type"]).toMatch(/^application\/json/);
+                expect(response.headers["cache-control"]).toBe("no-store");
+                expect(response.body).toEqual({
+                    sub: holder.id,
+                    email: holder.email,
+                    email_verified: true,
+                    username: holder.username,
+                    isSuperuser: false
+                });
+            }
+        });
+
+        it("should store only the token's hash", async (): Promise<void> => {
+            const token: string = await issueAccessToken(holder.cookie);
+            const stored = await db.orm.oauthaccesstokens
+                .where({ id: hashSessionToken(token) })
+                .first();
+
+            expect(stored).toMatchObject({ clientId: "ci-app", userId: holder.id });
+        });
+
+        it("should ask for a token when none is sent", async (): Promise<void> => {
+            const response: supertest.Response = await userinfoRequest().expect(401);
+
+            expect(response.headers["www-authenticate"]).toBe("Bearer");
+            expect(response.body).toEqual({ error: Responses.OAuth.missingAccessToken });
+        });
+
+        it.each([
+            ["a garbage token", () => "Bearer garbage"],
+            ["an unknown token", () => `Bearer ${crypto.randomBytes(32).toString("base64url")}`],
+            ["client credentials", () => basicAuthorization("ci-app")],
+            ["an API key", () => `Bearer ${createApiKeyToken()}`]
+        ])("should refuse %s", async (_, authorization: () => string): Promise<void> => {
+            expectInvalidToken(await userinfoRequest(authorization()));
+        });
+
+        it("should refuse an expired token", async (): Promise<void> => {
+            const token: string = await issueAccessToken(holder.cookie);
+
+            await db.orm.oauthaccesstokens
+                .where({ id: hashSessionToken(token) })
+                .update({ expiresAt: new Date(Date.now() - 1000) });
+
+            expectInvalidToken(await userinfoRequest(`Bearer ${token}`));
+        });
+
+        it("should refuse a token whose account was suspended", async (): Promise<void> => {
+            const suspended: TestUser = await createTestUser("ous");
+            const token: string = await issueAccessToken(suspended.cookie);
+
+            await setUserSuspension(suspended.id, true);
+
+            expectInvalidToken(await userinfoRequest(`Bearer ${token}`));
+        });
+
+        it("should cancel tokens when the account is suspended, even if it's lifted at once", async (): Promise<void> => {
+            const suspended: TestUser = await createTestUser("ouc");
+            const token: string = await issueAccessToken(suspended.cookie);
+
+            await userinfoRequest(`Bearer ${token}`).expect(200);
+
+            for (const value of [true, false]) {
+                await request(TestData.apiURL)
+                    .patch(`/admin/users/${suspended.id}/suspension`)
+                    .set("Cookie", TestData.superuser.cookie)
+                    .send({ suspended: value })
+                    .expect(200);
+            }
+
+            expectInvalidToken(await userinfoRequest(`Bearer ${token}`));
+        });
+
+        it("should refuse a token whose account was deleted", async (): Promise<void> => {
+            const deleted: TestUser = await createTestUser("oud");
+            const token: string = await issueAccessToken(deleted.cookie);
+
+            await request(TestData.apiURL)
+                .delete("/user")
+                .set("Cookie", deleted.cookie)
+                .send({ password: deleted.password })
+                .expect(200);
+
+            expectInvalidToken(await userinfoRequest(`Bearer ${token}`));
+        });
+
+        it("should lock out rejected tokens from an IP, never a valid one", async (): Promise<void> => {
+            const clientIp: string = isolatedClientIp();
+            const token: string = await issueAccessToken(holder.cookie);
+
+            for (let attempt: number = 0; attempt < FAILED_ATTEMPTS_PER_IP; attempt++) {
+                expectInvalidToken(await userinfoRequest("Bearer garbage", clientIp));
+            }
+
+            const limited: supertest.Response = await userinfoRequest(
+                "Bearer garbage",
+                clientIp
+            ).expect(429);
+            expect(limited.body.error).toBe(Responses.tooManyFailedAttempts);
+            expect(limited.headers["www-authenticate"]).toBeUndefined();
+
+            await userinfoRequest(`Bearer ${token}`, clientIp).expect(200);
+            await userinfoRequest(undefined, clientIp).expect(401);
+
+            const cleared: supertest.Response = await request(TestData.apiURL)
+                .delete("/admin/rate-limits")
+                .set("Cookie", TestData.superuser.cookie)
+                .send({ ip: clientIp })
+                .expect(200);
+            expect(cleared.body.cleared).toContain("accessTokenChecksPerIp");
+
+            expectInvalidToken(await userinfoRequest("Bearer garbage", clientIp));
+        }, 60000);
     });
 });
