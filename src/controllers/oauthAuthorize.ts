@@ -1,15 +1,17 @@
 import express from "express";
 import { get, isPlainObject, pick } from "lodash";
 
-import { getUserById } from "../database/users";
+import { User, getUserById } from "../database/users";
 import { claimOauthCode, saveOauthCode } from "../database/oauthCodes";
+import { findOauthAccessToken, saveOauthAccessToken } from "../database/oauthAccessTokens";
 import { Responses } from "../constants/responses";
-import { OAUTH_CODE_SECONDS } from "../constants/limits";
-import { hashSessionToken, isSuperuserEmail } from "../helpers";
+import { OAUTH_ACCESS_TOKEN_SECONDS, OAUTH_CODE_SECONDS } from "../constants/limits";
+import { hasOneAuthorization, hashSessionToken, isSuperuserEmail } from "../helpers";
 import { createOauthSecret } from "../helpers/github";
 import { clientScopes, findClient } from "../helpers/oauthClients";
-import { limitTokenExchangeFailures } from "../middlewares/rateLimit";
+import { limitAccessTokenFailures, limitTokenExchangeFailures } from "../middlewares/rateLimit";
 import {
+    accessTokenOf,
     authorizeParams,
     authorizeRequestError,
     authorizeTargetOf,
@@ -105,6 +107,14 @@ export const authorize = async (
     }
 };
 
+const identityOf = (user: User) => ({
+    sub: user._id,
+    email: user.email,
+    email_verified: Boolean(user.authentication?.emailVerifiedAt),
+    username: user.username,
+    isSuperuser: isSuperuserEmail(user.email)
+});
+
 const answerTokenError = (
     req: express.Request,
     res: express.Response,
@@ -179,14 +189,55 @@ export const exchangeCode = async (
             );
         }
 
-        return res.status(200).json({
-            sub: user._id,
-            email: user.email,
-            email_verified: Boolean(user.authentication?.emailVerifiedAt),
-            username: user.username,
-            isSuperuser: isSuperuserEmail(user.email),
-            nonce: stored.nonce
+        const accessToken: string = createOauthSecret();
+
+        await saveOauthAccessToken(hashSessionToken(accessToken), {
+            clientId: req.oauthClient.id,
+            userId: user._id,
+            expiresAt: new Date(Date.now() + OAUTH_ACCESS_TOKEN_SECONDS * 1000)
         });
+
+        return res.status(200).json({
+            ...identityOf(user),
+            nonce: stored.nonce,
+            access_token: accessToken,
+            token_type: "Bearer",
+            expires_in: OAUTH_ACCESS_TOKEN_SECONDS
+        });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const answerInvalidAccessToken = (req: express.Request, res: express.Response) =>
+    limitAccessTokenFailures(req, res, (): void => {
+        res.set("WWW-Authenticate", 'Bearer error="invalid_token"');
+        res.status(401).json({ error: Responses.OAuth.invalidAccessToken });
+    });
+
+export const getUserinfo = async (
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction
+) => {
+    try {
+        const { authorization } = req.headers;
+
+        if (authorization === undefined) {
+            res.set("WWW-Authenticate", "Bearer");
+
+            return res.status(401).json({ error: Responses.OAuth.missingAccessToken });
+        }
+
+        const token: string | null = hasOneAuthorization(req) ? accessTokenOf(authorization) : null;
+        const stored = token ? await findOauthAccessToken(hashSessionToken(token)) : null;
+        const user = stored ? await getUserById(String(stored.userId)) : null;
+
+        if (!user || user.suspendedAt) {
+            return await answerInvalidAccessToken(req, res);
+        }
+
+        return res.status(200).json(identityOf(user));
     } catch (error) {
         return next(error);
     }

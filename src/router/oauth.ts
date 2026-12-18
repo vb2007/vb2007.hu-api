@@ -5,6 +5,7 @@ import {
     authorize,
     exchangeCode,
     getOauthClient,
+    getUserinfo,
     startAuthorization
 } from "../controllers/oauthAuthorize";
 import { authenticateClient, isAuthenticated, noStore, parseFormBody } from "../middlewares";
@@ -40,4 +41,5 @@ export default (router: express.Router): void => {
         authenticateClient,
         exchangeCode
     );
+    router.get("/oauth/userinfo", noStore, getUserinfo);
 };
