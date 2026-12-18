@@ -11,6 +11,7 @@ import { DocsModule, Spec, adminSpec, docsModules, publicSpec, root } from "../d
 import { createApiKeyToken } from "../helpers/apiKeys";
 import { authenticateClient, isAuthenticated, refuseApiKeys } from "../middlewares";
 import { limitApiKeyChecks } from "../middlewares/rateLimit";
+import { getUserinfo } from "../controllers/oauthAuthorize";
 import { TestUser, createTestUser } from "./helpers/testUsers";
 
 interface Parameter {
@@ -122,7 +123,12 @@ const authProblems = ({ key, operation: { security = [], responses = {} } }: Ope
             ? [takesApiKey && "security without an API key", lacks("403")]
             : handles.includes(authenticateClient)
               ? [!isEqual(security, [{ clientAuth: [] }]) && "client security", lacks("401")]
-              : [!isEqual(security, []) && "public security"];
+              : handles.includes(getUserinfo)
+                ? [
+                      !isEqual(security, [{ accessToken: [] }]) && "access token security",
+                      lacks("401")
+                  ]
+                : [!isEqual(security, []) && "public security"];
 
     return [...problems, isLimited && lacks("429")];
 };

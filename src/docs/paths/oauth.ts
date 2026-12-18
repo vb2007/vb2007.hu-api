@@ -18,6 +18,8 @@ import {
     OAUTH_STATUS_ENTRIES_MAX,
     OAUTH_INACTIVE_INTROSPECTIONS_PER_CLIENT,
     OAUTH_CODE_SECONDS,
+    OAUTH_ACCESS_TOKEN_SECONDS,
+    FAILED_ATTEMPTS_PER_IP,
     OAUTH_PARAM_MAX_LENGTH,
     OAUTH_AUTHORIZATIONS_PER_ACCOUNT,
     OAUTH_AUTHORIZATIONS_WINDOW_MS,
@@ -100,6 +102,27 @@ const authorizeExample = {
     code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
     code_challenge_method: "S256",
     nonce: "n-0S6_WzA2Mj"
+};
+
+const identityFields = ["sub", "email", "email_verified", "username", "isSuperuser"];
+
+const identityProperties = {
+    sub: { ...objectId, description: "The account's id." },
+    email: { type: "string", format: "email" },
+    email_verified: {
+        type: "boolean",
+        description: "Whether the address was verified (by a mailed code or GitHub)."
+    },
+    username: { type: "string" },
+    isSuperuser: { type: "boolean" }
+};
+
+const identityExample = {
+    sub: "6745a1f2c3d4e5f601234567",
+    email: "user@example.com",
+    email_verified: true,
+    username: "someone",
+    isSuperuser: false
 };
 
 const tokenError = (
@@ -524,7 +547,8 @@ Takes \`application/x-www-form-urlencoded\` as RFC 6749 asks, or JSON. Errors ha
             },
             responses: {
                 "200": {
-                    description: "The account's identity. `Cache-Control: no-store`.",
+                    description:
+                        "The account's identity and an access token for `GET /oauth/userinfo`. `Cache-Control: no-store`.",
                     headers: {
                         "Cache-Control": { description: "`no-store`.", schema: { type: "string" } }
                     },
@@ -533,36 +557,37 @@ Takes \`application/x-www-form-urlencoded\` as RFC 6749 asks, or JSON. Errors ha
                             schema: {
                                 type: "object",
                                 required: [
-                                    "sub",
-                                    "email",
-                                    "email_verified",
-                                    "username",
-                                    "isSuperuser",
-                                    "nonce"
+                                    ...identityFields,
+                                    "nonce",
+                                    "access_token",
+                                    "token_type",
+                                    "expires_in"
                                 ],
                                 properties: {
-                                    sub: { ...objectId, description: "The account's id." },
-                                    email: { type: "string", format: "email" },
-                                    email_verified: {
-                                        type: "boolean",
-                                        description:
-                                            "Whether the address was verified (by a mailed code or GitHub)."
-                                    },
-                                    username: { type: "string" },
-                                    isSuperuser: { type: "boolean" },
+                                    ...identityProperties,
                                     nonce: {
                                         type: "string",
                                         description: "The authorization request's `nonce`."
+                                    },
+                                    access_token: {
+                                        type: "string",
+                                        pattern: "^[A-Za-z0-9_-]{43}$",
+                                        description: `A new access token for \`GET /oauth/userinfo\`, valid for ${OAUTH_ACCESS_TOKEN_SECONDS} seconds and usable any number of times until then. Only its SHA-256 is stored.`
+                                    },
+                                    token_type: { type: "string", const: "Bearer" },
+                                    expires_in: {
+                                        type: "integer",
+                                        const: OAUTH_ACCESS_TOKEN_SECONDS,
+                                        description: "The access token's lifetime in seconds."
                                     }
                                 }
                             },
                             example: {
-                                sub: "6745a1f2c3d4e5f601234567",
-                                email: "user@example.com",
-                                email_verified: true,
-                                username: "someone",
-                                isSuperuser: false,
-                                nonce: "n-0S6_WzA2Mj"
+                                ...identityExample,
+                                nonce: "n-0S6_WzA2Mj",
+                                access_token: `${"0".repeat(39)}x9Qk`,
+                                token_type: "Bearer",
+                                expires_in: OAUTH_ACCESS_TOKEN_SECONDS
                             }
                         }
                     }
@@ -601,6 +626,54 @@ Takes \`application/x-www-form-urlencoded\` as RFC 6749 asks, or JSON. Errors ha
                 ),
                 "429": limitedResponse(
                     `Wrong credentials after ${OAUTH_CLIENT_CHECKS_PER_IP} rejected client credentials from this IP address in ${failedAttemptsWindow}, or a failed exchange after ${FAILED_TOKEN_EXCHANGES_PER_CLIENT} failed exchanges by this client in ${failedAttemptsWindow}. A valid exchange is never limited.`,
+                    Responses.tooManyFailedAttempts
+                ),
+                "500": serverError
+            }
+        }
+    },
+    "/oauth/userinfo": {
+        get: {
+            tags: ["OAuth"],
+            summary: "Get an access token's identity",
+            description: `Answers the identity of the account an access token from \`POST /oauth/token\` was issued for: the userinfo endpoint OAuth 2.0 clients read it from. The token goes in \`Authorization: Bearer <access_token>\` (RFC 6750), never a client's credentials, a session or an API key. It works any number of times for ${OAUTH_ACCESS_TOKEN_SECONDS} seconds after the exchange, while the account exists and isn't suspended; suspending the account (or lifting a suspension) deletes its tokens.
+
+Rejected tokens (the \`invalid_token\` answers) count ${FAILED_ATTEMPTS_PER_IP} per client IP in ${failedAttemptsWindow}: rejected tokens over the limit answer \`429\` instead of \`401\`, while valid tokens are never limited.`,
+            security: [{ accessToken: [] }],
+            responses: {
+                "200": {
+                    description:
+                        "The account's identity, read at the time of the request. `Cache-Control: no-store`.",
+                    headers: {
+                        "Cache-Control": { description: "`no-store`.", schema: { type: "string" } }
+                    },
+                    content: {
+                        "application/json": {
+                            schema: {
+                                type: "object",
+                                required: identityFields,
+                                properties: identityProperties
+                            },
+                            example: identityExample
+                        }
+                    }
+                },
+                "401": {
+                    ...errorResponse(
+                        "No `Authorization` header; or a token that isn't a Bearer token of 43 base64url characters, is unknown or expired, or whose account was deleted or is suspended.",
+                        Responses.OAuth.missingAccessToken,
+                        Responses.OAuth.invalidAccessToken
+                    ),
+                    headers: {
+                        "WWW-Authenticate": {
+                            description:
+                                '`Bearer` without an `Authorization` header, else `Bearer error="invalid_token"`.',
+                            schema: { type: "string" }
+                        }
+                    }
+                },
+                "429": limitedResponse(
+                    `A rejected token after ${FAILED_ATTEMPTS_PER_IP} rejected tokens from this IP address in ${failedAttemptsWindow}. A valid token is never limited.`,
                     Responses.tooManyFailedAttempts
                 ),
                 "500": serverError

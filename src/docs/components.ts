@@ -241,6 +241,12 @@ export const components = {
             scheme: "basic",
             description:
                 "A registered first-party app's client id and secret, sent as `Authorization: Basic base64(client_id:client_secret)`."
+        },
+        accessToken: {
+            type: "http",
+            scheme: "bearer",
+            description:
+                "An OAuth access token from `POST /oauth/token`, sent as `Authorization: Bearer <access_token>`. Only `GET /oauth/userinfo` takes it."
         }
     },
     schemas: {
