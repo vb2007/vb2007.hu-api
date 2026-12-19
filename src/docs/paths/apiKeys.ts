@@ -136,11 +136,10 @@ export const components: DocsModule["components"] = {
                 },
                 scopes: {
                     type: "array",
-                    minItems: 1,
                     uniqueItems: true,
                     items: apiKeyScope,
                     description:
-                        "Each allows one kind of request; a `write` scope doesn't include its `read` scope. Only the superuser's keys can have the `admin:` ones. `admin:read` reads signed links to every private upload, so guard it like `admin:write`. App scopes (`<client>:<scope>`) come from the OAuth client registry and allow nothing here."
+                        "Each allows one kind of request; a `write` scope doesn't include its `read` scope. Only the superuser's keys can have the `admin:` ones. `admin:read` reads signed links to every private upload, so guard it like `admin:write`. App scopes (`<client>:<scope>`) come from the OAuth client registry and allow nothing here. When a registered client or one of its scopes is removed, its app scopes are removed from every key, so a key that held only those is left with none and works nowhere."
                 },
                 createdAt: {
                     type: "string",

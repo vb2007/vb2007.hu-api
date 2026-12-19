@@ -322,6 +322,7 @@ describe("Admin OAuth clients", (): void => {
                 expiresAt
             });
             await saveOauthAccessToken(tokenHash, { clientId: id, userId: user.id, expiresAt });
+            const appOnlyKey = await seedKey(user.id, [`${id}:submit`]);
 
             const response: supertest.Response = await asAdmin(
                 "delete",
@@ -337,6 +338,14 @@ describe("Admin OAuth clients", (): void => {
                 "pastes:read",
                 `${otherId}:submit`
             ]);
+            expect(
+                (
+                    await request(TestData.apiURL)
+                        .get("/user/api-keys")
+                        .set("Cookie", user.cookie)
+                        .expect(200)
+                ).body.apiKeys
+            ).toContainEqual(expect.objectContaining({ id: appOnlyKey.id, scopes: [] }));
             expect((await statusCheck(id, secret, user.email)).status).toBe(401);
 
             const again: supertest.Response = await asAdmin(
