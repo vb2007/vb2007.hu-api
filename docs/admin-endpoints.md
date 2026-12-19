@@ -1,6 +1,6 @@
 # Admin endpoints
 
-Superuser-only endpoints for managing users, their upload quotas and file size limits, suspensions, MFA and API keys, every upload, short link and paste on the site, and pending registrations, for the site's totals and settings and the day's mail budget, and for clearing rate-limit lockouts. The superuser is the account whose e-mail matches `SUPERUSER_EMAIL` (see [dotenv-setup](./dotenv-setup.md)), logged in with the `__Host-VB-AUTH` cookie. The superuser's [API keys](./api-keys.md#scopes) with `admin:read` or `admin:write` work on every route but `DELETE /admin/rate-limits`, which needs the session, and can't [log out](#post-adminusersidlogout) the superuser's own account.
+Superuser-only endpoints for managing users, their upload quotas and file size limits, suspensions, MFA and API keys, every upload, short link and paste on the site, and pending registrations, for the site's totals and settings and the day's mail budget, for clearing rate-limit lockouts and for the OAuth clients. The superuser is the account whose e-mail matches `SUPERUSER_EMAIL` (see [dotenv-setup](./dotenv-setup.md)), logged in with the `__Host-VB-AUTH` cookie. The superuser's [API keys](./api-keys.md#scopes) with `admin:read` or `admin:write` work on every route but `DELETE /admin/rate-limits` and the [OAuth client](#oauth-clients) routes, which need the session, and can't [log out](#post-adminusersidlogout) the superuser's own account.
 
 | Route | What it does |
 | --- | --- |
@@ -24,6 +24,11 @@ Superuser-only endpoints for managing users, their upload quotas and file size l
 | `GET /admin/pastes` | Lists every paste with a short preview and its owner |
 | `GET /admin/pending-registrations` | Lists the sign-ups waiting for their code |
 | `DELETE /admin/pending-registrations/:id` | Removes a pending registration before it expires |
+| `GET /admin/oauth-clients` | Lists the OAuth clients |
+| `POST /admin/oauth-clients` | Registers an OAuth client and answers its secret once |
+| `PATCH /admin/oauth-clients/:id` | Changes an OAuth client's name, redirect URIs, scopes or `accountStatus` |
+| `POST /admin/oauth-clients/:id/secret` | Replaces an OAuth client's secret |
+| `DELETE /admin/oauth-clients/:id` | Deletes an OAuth client with its codes, access tokens and API key app scopes |
 
 Every route answers:
 
@@ -583,3 +588,61 @@ The address can start registering again straight away. Verifying can still answe
 | --- | --- | --- |
 | `400` | `Invalid ID format: must be a 24 character HEX string.` | Invalid `:id` |
 | `404` | `There is no such pending registration with that ID.` | No such pending registration, e.g. already verified, removed or expired |
+
+## OAuth clients
+
+The [OAuth client registry](./oauth.md#client-registry), stored in the `oauthclients` collection. These routes need the superuser's session: any `Authorization` header answers `403` `This action needs a logged-in session: API keys aren't accepted here.`. Every change applies at once, no restart needed. A client answers as:
+
+```json
+{ "id": "example-app", "name": "Example app", "redirectUris": ["https://app.example.com/login/callback"], "scopes": ["submit"], "accountStatus": false, "source": "database", "createdAt": "2026-01-15T10:00:00.000Z", "updatedAt": "2026-01-15T10:00:00.000Z" }
+```
+
+`scopes` holds the client's own scope names, without the `<id>:` prefix of their app scopes. `source` is `database`, or `env` for a client only `OAUTH_CLIENTS` lists, whose `createdAt` and `updatedAt` are `null` and which these routes refuse to change, rotate or delete (`409` `This client comes from OAUTH_CLIENTS and can't be changed here: edit the variable and restart the API.`). The secret hash is never answered.
+
+The body fields are checked in this order, each with its own `400`:
+
+| `error` | When |
+| --- | --- |
+| `Unknown field <field>: send only <the route's fields>.` | A field the route doesn't take (`id`, `secretHash` and `source` included for `PATCH`; `secretHash` and `source` for `POST`) |
+| `id must be 1-64 lowercase letters, digits or hyphens, starting with a letter or digit.` | `POST` only |
+| `id <id> is taken by the API key scopes.` | `POST` only: `account`, `pastes`, `shorturls`, `uploads` or `admin` |
+| `name must be a non-empty string.` | Missing (on `POST`), blank or not a string |
+| `redirectUris must be a list of https URLs, or http ones on localhost, 127.0.0.1 or [::1], without a fragment.` | |
+| `scopes must be a list of distinct names of 1-64 lowercase letters, digits or hyphens each, starting with a letter or digit.` | |
+| `accountStatus must be true or false.` | |
+
+### `GET /admin/oauth-clients`
+
+Answers `{ "clients": [...] }`, every stored and env client sorted by id.
+
+### `POST /admin/oauth-clients`
+
+JSON body `{ id, name, redirectUris?, scopes?, accountStatus? }`; the lists default to empty and `accountStatus` to `false`. Answers `201` with `Cache-Control: no-store`, the client and its new secret (32 random bytes as hex), shown only here:
+
+```json
+{ "client": { "id": "example-app", "...": "..." }, "secret": "<64 hex digits>" }
+```
+
+| Status | `error` | When |
+| --- | --- | --- |
+| `400` | See the table above | An invalid body |
+| `409` | `An OAuth client with this id already exists.` | A stored or env client has the id |
+
+### `PATCH /admin/oauth-clients/:id`
+
+JSON body with any of `name`, `redirectUris`, `scopes` and `accountStatus`. Answers `200` `{ "client": {...} }`. Removing a scope also removes its app scope `<id>:<scope>` from every API key holding it; a key left without scopes stays listed and works nowhere.
+
+| Status | `error` | When |
+| --- | --- | --- |
+| `404` | `There is no such OAuth client.` | No client has the id |
+| `409` | `This client comes from OAUTH_CLIENTS and can't be changed here: edit the variable and restart the API.` | An env client |
+| `400` | `Nothing to update: send name, redirectUris, scopes or accountStatus.` | An empty body, or one that isn't an object. Checked after `404` and `409` |
+| `400` | See the table above | An invalid field |
+
+### `POST /admin/oauth-clients/:id/secret`
+
+No body. Replaces a stored client's secret: the old one stops working at once. Answers `200` `{ "secret": "<64 hex digits>" }` with `Cache-Control: no-store`, `404` or `409` like `PATCH`.
+
+### `DELETE /admin/oauth-clients/:id`
+
+Deletes a stored client, so its credentials stop working at once, with its pending authorization codes and access tokens, and removes its app scopes from every API key. Answers `200` `{ "message": "OAuth client deleted successfully." }`, `404` or `409` like `PATCH`. If `OAUTH_CLIENTS` also lists the id, that env client takes its place: remove it from the variable too.

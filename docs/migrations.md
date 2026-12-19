@@ -46,8 +46,10 @@ IMAGE_TAG=<tag> docker compose run --rm --no-deps api node dist/migrate.js
 Nothing but the migrations creates indexes, so `vb2007hu-dev` needs them run too, e.g. after a pull that adds one. First check that `.env` points at `vb2007hu-dev`, then run them from a fresh build:
 
 ```sh
-grep '^DB_CONNECTION_STRING=' .env | grep -q '/vb2007hu-dev?' && yarn build && node dist/migrate.js
+grep '^DB_CONNECTION_STRING=' .env | grep -q '/vb2007hu-dev?' && yarn build && OAUTH_CLIENTS= node dist/migrate.js
 ```
+
+The empty `OAUTH_CLIENTS` keeps [`014-oauth-clients`](#014-oauth-clients) from storing your local clients, the test clients included, in the shared database (variables already set win over `.env`). CI runs them the same way.
 
 ## 009-ensure-indexes
 
@@ -70,6 +72,12 @@ Runs `ensureIndexes` again, which creates the `oauthcodes` collection's TTL inde
 ## 013-oauth-access-tokens
 
 Runs `ensureIndexes` again, which creates the `oauthaccesstokens` collection's TTL index `expiresAt_1` (`expireAfterSeconds: 0`) for the [OAuth access tokens](./oauth.md#access-tokens) and changes nothing else. MongoDB deletes a token within about a minute after it expires; until then `GET /oauth/userinfo` ignores it. The collection is new, so building the index can't fail on existing data, and the previous release never reads it.
+
+## 014-oauth-clients
+
+Stores every [`OAUTH_CLIENTS`](./oauth.md#moving-oauth_clients-into-the-database) entry in the new `oauthclients` collection unchanged, secret hash included, with `createdAt` and `updatedAt` set to now and a left-out `accountStatus` as `false`, so the apps keep their secrets once the clients are stored. It checks the list with the rules the API starts with and fails on an invalid one, storing nothing. An id already stored is skipped and left as it is (`$setOnInsert` upserts), so running it again changes nothing. It needs no index: `_id` is the client id. The previous release never reads the collection, and the new one loads it when it starts, with a stored client winning over an env one of the same id. Without `OAUTH_CLIENTS` it does nothing.
+
+CI runs the migrations with an empty `OAUTH_CLIENTS`, as its test clients get a new secret every run: stored once, the first run's copies would win over every later run's. Do the same on [the dev database](#the-dev-database).
 
 ## History
 

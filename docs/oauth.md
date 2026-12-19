@@ -4,32 +4,43 @@ First-party apps (the first one is spotdl-web) sign their users in through vb200
 
 ## Client registry
 
-The clients live in the `OAUTH_CLIENTS` variable of `.env`: one line holding a JSON array, wrapped in single quotes so neither dotenv nor `docker compose` (`env_file: .env`) changes it (without them, dotenv cuts the value at a `#` and compose expands `$`). Without it there are no clients. Each client is:
+The clients live in the database's `oauthclients` collection (`_id` the client id), managed by the superuser through the [admin OAuth client routes](./admin-endpoints.md#oauth-clients), with the session only (no API key). Each client is:
 
 | Field | What it is |
 | --- | --- |
-| `id` | The public client id: 1 to 64 lowercase letters, digits or hyphens, starting with a letter or digit. Unique, and not an [API key scope](./api-keys.md#scopes)'s prefix (`account`, `pastes`, `shorturls`, `uploads`, `admin`) |
+| `id` | The public client id: 1 to 64 lowercase letters, digits or hyphens, starting with a letter or digit. Unique, and not an [API key scope](./api-keys.md#scopes)'s prefix (`account`, `pastes`, `shorturls`, `uploads`, `admin`). It can't change |
 | `name` | Display name, not blank |
-| `secretHash` | The client secret's SHA-256, as 64 lowercase hex digits. The secret itself is only given to the app |
+| `secretHash` | The client secret's SHA-256, as 64 lowercase hex digits. The secret itself is only given to the app, and the admin routes never answer the hash |
 | `redirectUris` | URLs the client may be sent back to, matched exactly: `https:`, or `http:` only on `localhost`, `127.0.0.1` or `[::1]`, without a fragment (RFC 6749 §3.1.2). May be empty |
 | `scopes` | The client's own scope names, distinct, 1 to 64 lowercase letters, digits or hyphens each, starting with a letter or digit. May be empty. Each becomes the app scope `<id>:<scope>` that users can give their API keys (see [App scopes](#app-scopes)) |
-| `accountStatus` | Optional, `false` when left out: `true` lets the client call [`POST /oauth/accounts/status`](#post-oauthaccountsstatus), which can look up any account. Give it only to clients whose secret lives on a production server (spotdl, not its dev client), so a leaked dev secret can't enumerate accounts |
+| `accountStatus` | `false` unless set: `true` lets the client call [`POST /oauth/accounts/status`](#post-oauthaccountsstatus), which can look up any account. Give it only to clients whose secret lives on a production server (spotdl, not its dev client), so a leaked dev secret can't enumerate accounts |
+| `createdAt`, `updatedAt` | When it was stored and last changed (details or secret) |
 
-Any other field (a plaintext `secret`, say) stops the API too.
+`POST /admin/oauth-clients` makes the secret (32 random bytes as hex, the client's protection against guessing, see [Limits](#limits)) and answers it once; `POST /admin/oauth-clients/:id/secret` replaces it, and the old one stops working at once. The API keeps the registry in memory: it loads it before it starts listening and again after every change through the admin routes, so changes apply at once without a restart. Changing the collection by hand takes a restart.
+
+The secrets are hex, so they need no URL encoding: the API reads the Basic credentials as they are, without the form decoding RFC 6749 asks clients to apply.
+
+### Static clients (`OAUTH_CLIENTS`)
+
+`OAUTH_CLIENTS` in `.env` is optional and lists read-only clients next to the stored ones, e.g. the test clients of local development and CI. It holds one line with a JSON array of clients with the fields above but the dates (`accountStatus` may be left out), wrapped in single quotes so neither dotenv nor `docker compose` (`env_file: .env`) changes it (without them, dotenv cuts the value at a `#` and compose expands `$`). Any other field (a plaintext `secret`, say) stops the API too.
 
 ```dotenv
-OAUTH_CLIENTS='[{"id":"spotdl","name":"spotdl-web","secretHash":"<sha256 hex>","redirectUris":["https://spotdl.vb2007.hu/login/callback"],"scopes":["submit"]}]'
+OAUTH_CLIENTS='[{"id":"spotdl-dev","name":"spotdl-web (dev)","secretHash":"<sha256 hex>","redirectUris":["http://localhost:5173/login/callback"],"scopes":["submit"]}]'
 ```
 
-The API checks the list when it starts (`src/helpers/oauthClients.ts`) and refuses to start when it isn't valid JSON or an entry breaks a rule above, naming the entry. Changing it takes a restart.
+The API checks the list when it starts (`src/helpers/oauthClients.ts`) and refuses to start when it isn't valid JSON or an entry breaks a rule above, naming the entry. Changing it takes a restart. The admin routes list these clients with `source: "env"` and refuse to change, rotate or delete them (`409`), or to register a client with one of their ids.
 
-To make a client's secret and its hash, run this, give the app the secret and put the hash in `secretHash`. Always make secrets this way: the client's protection against guessing rests on their 256 random bits (see [Limits](#limits)).
+A stored client wins over an env one with the same id: the API logs one warning naming those ids when it starts, and keeps running. Remove them from `OAUTH_CLIENTS`. Deleting the stored one brings the env one back.
+
+To make a secret and its hash for `OAUTH_CLIENTS`, run this, give the app the secret and put the hash in `secretHash`. Always make secrets this way, never pick one by hand.
 
 ```bash
 secret=$(openssl rand -hex 32); echo "secret: $secret"; echo "secretHash: $(printf %s "$secret" | sha256sum | cut -d' ' -f1)"
 ```
 
-Keep the secret to hex (or other characters that need no URL encoding): the API reads the Basic credentials as they are, without the form decoding RFC 6749 asks clients to apply.
+### Moving `OAUTH_CLIENTS` into the database
+
+The [`014-oauth-clients`](./migrations.md#014-oauth-clients) migration, which the deploy runs before restarting the API, stores every `OAUTH_CLIENTS` entry in `oauthclients` unchanged, secret hash included, so the apps keep their secrets. It skips ids already stored. Until `OAUTH_CLIENTS` is emptied, the API logs the duplicate warning above, and the stored copies win, so they can be changed through the admin routes straight away.
 
 ## Sign in with vb2007.hu
 
@@ -149,7 +160,7 @@ A key that exists, hasn't expired, whose account isn't suspended and that holds 
 
 ## App scopes
 
-Each scope a registered client lists in `scopes` makes an app scope `<client id>:<scope>` (e.g. `spotdl:submit`) that users can pick in [`POST /user/api-keys`](./api-keys.md#post-userapi-keys) next to the [built-in scopes](./api-keys.md#scopes). App scopes allow no route of this API: a key holding only app scopes answers the missing-scope `403` on every key route, and the session-only routes refuse it like any key. They only make the key `active` in that client's `POST /oauth/introspect`. Removing a client or one of its scopes from the registry makes the keys holding it inactive there, while the keys keep listing the old scope, and rotating such a key keeps it too. Registering that client id and scope again makes those keys active again, so never reuse a removed id or scope for a different app. `POST /user/api-keys` refuses an app scope whose client or scope isn't registered.
+Each scope a registered client lists in `scopes` makes an app scope `<client id>:<scope>` (e.g. `spotdl:submit`) that users can pick in [`POST /user/api-keys`](./api-keys.md#post-userapi-keys) next to the [built-in scopes](./api-keys.md#scopes). App scopes allow no route of this API: a key holding only app scopes answers the missing-scope `403` on every key route, and the session-only routes refuse it like any key. They only make the key `active` in that client's `POST /oauth/introspect`. Deleting a stored client, or removing one of its scopes through `PATCH /admin/oauth-clients/:id`, also removes those app scopes from every API key; a key left without scopes stays listed and works nowhere. Removing an env client or one of its scopes from `OAUTH_CLIENTS` only makes the keys holding it inactive there, while the keys keep listing the old scope, and registering that client id and scope again makes them active again. Either way, never reuse a removed id or scope for a different app. `POST /user/api-keys` refuses an app scope whose client or scope isn't registered.
 
 ## Limits
 
@@ -165,4 +176,4 @@ The numbers are in `src/constants/limits.ts` and the limiters in `src/middleware
 
 All of them answer `429` with `{ error, retryAfter }`, a `Retry-After` header and the `RateLimit` headers, like the other limiters. Since valid credentials skip `clientChecksPerIp`, their answers carry only the per-client limiter's `RateLimit` and `RateLimit-Policy` headers, which on `POST /oauth/introspect` only its inactive answers have.
 
-The per-IP lockout only slows guessing down: spread over many IPs, guesses keep going, and a correct guess is never blocked. A client's resistance to brute force therefore rests on its secret's entropy, so always make secrets with the [one-liner above](#client-registry) (256 random bits), never pick one by hand.
+The per-IP lockout only slows guessing down: spread over many IPs, guesses keep going, and a correct guess is never blocked. A client's resistance to brute force therefore rests on its secret's entropy, so always let the admin routes make secrets, or the [one-liner above](#static-clients-oauth_clients) for `OAUTH_CLIENTS` (256 random bits each), never pick one by hand.

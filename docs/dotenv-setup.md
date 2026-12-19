@@ -50,11 +50,11 @@ Optional: GitHub login is off without them, and `yarn test` skips its tests. See
 
 ## OAuth client variables
 
-Optional: without it there are no first-party app clients. See [oauth](./oauth.md#client-registry).
+Optional: the first-party app clients are stored in the database and managed through the admin routes. This variable only adds read-only static clients, e.g. the test clients. See [oauth](./oauth.md#static-clients-oauth_clients).
 
 | Variable | What it is | Example |
 | --- | --- | --- |
-| `OAUTH_CLIENTS` | The registered first-party app clients, as a one-line JSON array of `{"id", "name", "secretHash", "redirectUris", "scopes"}` wrapped in single quotes. The API doesn't start if it isn't valid | `'[{"id":"spotdl","name":"spotdl-web","secretHash":"<sha256 hex>","redirectUris":["https://spotdl.vb2007.hu/login/callback"],"scopes":["submit"]}]'` |
+| `OAUTH_CLIENTS` | Read-only static OAuth clients next to the stored ones, as a one-line JSON array of `{"id", "name", "secretHash", "redirectUris", "scopes"}` (optionally `"accountStatus"`) wrapped in single quotes. The API doesn't start if it isn't valid. A stored client with the same id wins, with a warning when the API starts. The `014-oauth-clients` migration copies the entries into the database | `'[{"id":"spotdl-dev","name":"spotdl-web (dev)","secretHash":"<sha256 hex>","redirectUris":["http://localhost:5173/login/callback"],"scopes":["submit"]}]'` |
 
 ## Mail variables
 
