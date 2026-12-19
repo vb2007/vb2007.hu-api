@@ -14,6 +14,7 @@ import { pasteSortFields } from "../../database/pastebin";
 import { shortUrlSortFields } from "../../database/shortUrls";
 import { userSortFields } from "../../database/users";
 import { sortOrders, uploadSortFields, uploadVisibilities } from "../../database/userUploads";
+import { creatableClientFields, editableClientFields } from "../../helpers/oauthClients";
 import {
     apiKeyForbiddenResponse,
     apiKeyResponses,
@@ -158,11 +159,116 @@ const addedOnParameters = (sortFields: readonly string[]) => [
 
 const addedOnParams = ["limit", "page", "sortBy", "sortOrder", "q"];
 
+const sessionOperation = ({
+    responses,
+    ...operation
+}: {
+    responses: Record<string, object>;
+    [field: string]: unknown;
+}) => ({
+    tags: ["Admin"],
+    ...operation,
+    security: [{ session: [] as string[] }],
+    responses: sortedByStatus({
+        ...responses,
+        "403": sessionForbiddenResponse(Responses.notAuthorized),
+        "500": serverError
+    })
+});
+
+const exampleClient = {
+    id: "example-app",
+    name: "Example app",
+    redirectUris: ["https://app.example.com/login/callback"],
+    scopes: ["submit"],
+    accountStatus: false,
+    source: "database",
+    createdAt: "2026-01-15T10:00:00.000Z",
+    updatedAt: "2026-01-15T10:00:00.000Z"
+};
+
+const exampleClientSecret = "0".repeat(64);
+
+const clientIdParameter = {
+    name: "id",
+    in: "path",
+    required: true,
+    description: "The client's id.",
+    schema: { type: "string" },
+    example: exampleClient.id
+};
+
+const clientNotFound = errorResponse("No client has this id.", Responses.OAuth.clientNotFound);
+
+const envClientConflict = errorResponse(
+    "The client comes from `OAUTH_CLIENTS`, which only a change of the variable and a restart can change.",
+    Responses.OAuthClients.envClient
+);
+
+const clientFieldProperties = {
+    name: { type: "string", minLength: 1, description: "Display name, not blank." },
+    redirectUris: {
+        type: "array",
+        items: { type: "string", format: "uri" },
+        description:
+            "URLs the client may be sent back to, matched exactly: `https:`, or `http:` only on `localhost`, `127.0.0.1` or `[::1]`, without a fragment."
+    },
+    scopes: {
+        type: "array",
+        uniqueItems: true,
+        items: { type: "string", pattern: "^[a-z0-9][a-z0-9-]{0,63}$" },
+        description:
+            "The client's own scope names, distinct. Each becomes the app scope `<id>:<scope>` that users can give their API keys."
+    },
+    accountStatus: {
+        type: "boolean",
+        description:
+            "Lets the client call `POST /oauth/accounts/status`, which can look up any account."
+    }
+};
+
+const clientFieldErrors: string[] = [
+    Responses.OAuthClients.invalidName,
+    Responses.OAuthClients.invalidRedirectUris,
+    Responses.OAuthClients.invalidScopes,
+    Responses.OAuthClients.invalidAccountStatus
+];
+
+const clientAnswer = (description: string, example: object) =>
+    json(
+        description,
+        {
+            type: "object",
+            required: ["client"],
+            properties: { client: schema("AdminOauthClient") }
+        },
+        { client: example }
+    );
+
+const secretAnswer = (description: string, body: object, example: object) =>
+    json(
+        description,
+        {
+            type: "object",
+            required: [...Object.keys(body), "secret"],
+            properties: {
+                ...body,
+                secret: {
+                    type: "string",
+                    pattern: "^[0-9a-f]{64}$",
+                    description:
+                        "The client secret: 32 random bytes as hex. Only its SHA-256 is stored, so it is never shown again."
+                }
+            }
+        },
+        { ...example, secret: exampleClientSecret }
+    );
+
 export const tags: DocsModule["tags"] = [
     {
         name: "Admin",
         description:
-            "Superuser-only routes: users, their quotas, suspensions, sessions, MFA and API keys, every upload, short URL and paste, pending registrations, the site's totals and settings, the mail budget and rate-limit lockouts. The superuser is the account whose e-mail matches `SUPERUSER_EMAIL`. Its API keys with `admin:read` or `admin:write` work on every route but `DELETE /admin/rate-limits`, which needs the session, and can't log out the superuser's own account through `POST /admin/users/{id}/logout`. An `admin:read` key gets signed links to every private upload from `GET /admin/uploads` and `GET /admin/users/{id}/uploads`, so guard it like an `admin:write` one. The admin scopes are checked against `SUPERUSER_EMAIL` on every request: once it moves, the old account's admin keys answer `403` but stay listed, and work again if it moves back, so revoke them with `DELETE /admin/users/{id}/api-keys`."
+            "Superuser-only routes: users, their quotas, suspensions, sessions, MFA and API keys, every upload, short URL and paste, pending registrations, the site's totals and settings, the mail budget, rate-limit lockouts and the OAuth clients. The superuser is the account whose e-mail matches `SUPERUSER_EMAIL`. Its API keys with `admin:read` or `admin:write` work on every route but `DELETE /admin/rate-limits` and the `/admin/oauth-clients` routes, which need the session, and can't log out the superuser's own account through `POST /admin/users/{id}/logout`. An `admin:read` key gets signed links to every private upload from `GET /admin/uploads` and `GET /admin/users/{id}/uploads`, so guard it like an `admin:write` one. The admin scopes are checked against `SUPERUSER_EMAIL` on every request: once it moves, the old account's admin keys answer `403` but stay listed, and work again if it moves back, so revoke them with `DELETE /admin/users/{id}/api-keys`."
     }
 ];
 
@@ -211,6 +317,49 @@ export const components: DocsModule["components"] = {
             required: ["id", "username"],
             properties: { id: { type: "string" }, username: { type: "string" } },
             example: exampleOwner
+        },
+        AdminOauthClient: {
+            type: "object",
+            required: [
+                "id",
+                "name",
+                "redirectUris",
+                "scopes",
+                "accountStatus",
+                "source",
+                "createdAt",
+                "updatedAt"
+            ],
+            properties: {
+                id: {
+                    type: "string",
+                    pattern: "^[a-z0-9][a-z0-9-]{0,63}$",
+                    description:
+                        "The public client id. Not an API key scope's prefix (`account`, `pastes`, `shorturls`, `uploads`, `admin`)."
+                },
+                ...clientFieldProperties,
+                scopes: {
+                    ...clientFieldProperties.scopes,
+                    description:
+                        "The client's own scope names as stored, without the `<id>:` prefix of the app scopes they make."
+                },
+                source: {
+                    type: "string",
+                    enum: ["database", "env"],
+                    description:
+                        "`database` for a client stored through these routes (or imported by `014-oauth-clients`), `env` for one only `OAUTH_CLIENTS` lists, which these routes can't change. A stored client wins over an env one with the same id."
+                },
+                createdAt: nullable("string", {
+                    format: "date-time",
+                    description: "`null` for an env client."
+                }),
+                updatedAt: nullable("string", {
+                    format: "date-time",
+                    description:
+                        "The last change of its details or secret. `null` for an env client."
+                })
+            },
+            example: exampleClient
         },
         AdminMessage: {
             type: "object",
@@ -1265,6 +1414,135 @@ It needs the superuser's session, not an API key: it clears the brute-force limi
                     "No such pending registration, e.g. already verified, removed or expired.",
                     Responses.Admin.pendingRegistrationNotFound
                 )
+            }
+        })
+    },
+    "/admin/oauth-clients": {
+        get: sessionOperation({
+            summary: "List OAuth clients",
+            description:
+                "Lists every registered OAuth client, stored and from `OAUTH_CLIENTS`, sorted by id. Secrets and their hashes are never returned.",
+            responses: {
+                "200": json(
+                    "The clients.",
+                    {
+                        type: "object",
+                        required: ["clients"],
+                        properties: {
+                            clients: { type: "array", items: schema("AdminOauthClient") }
+                        }
+                    },
+                    { clients: [exampleClient] }
+                )
+            }
+        }),
+        post: sessionOperation({
+            summary: "Register an OAuth client",
+            description:
+                "Stores a new client and makes its secret, answered only here with `Cache-Control: no-store`. Give the app the secret. The client works at once, no restart needed. The fields are checked in the order of the `400` answers below; unknown fields, `secretHash` and `source` included, are refused.",
+            requestBody: jsonBody(
+                {
+                    type: "object",
+                    required: ["id", "name"],
+                    additionalProperties: false,
+                    properties: {
+                        id: {
+                            type: "string",
+                            pattern: "^[a-z0-9][a-z0-9-]{0,63}$",
+                            description:
+                                "The public client id, unique among stored and env clients, and not an API key scope's prefix (`account`, `pastes`, `shorturls`, `uploads`, `admin`). Never reuse a deleted client's id for a different app."
+                        },
+                        ...clientFieldProperties,
+                        redirectUris: { ...clientFieldProperties.redirectUris, default: [] },
+                        scopes: { ...clientFieldProperties.scopes, default: [] },
+                        accountStatus: { ...clientFieldProperties.accountStatus, default: false }
+                    }
+                },
+                {
+                    id: exampleClient.id,
+                    name: exampleClient.name,
+                    redirectUris: exampleClient.redirectUris,
+                    scopes: exampleClient.scopes
+                }
+            ),
+            responses: {
+                "201": secretAnswer(
+                    "Registered.",
+                    { client: schema("AdminOauthClient") },
+                    { client: exampleClient }
+                ),
+                "400": errorResponse(
+                    "Invalid JSON, an unknown field (the error names the first one and the allowed fields), or an invalid `id`, `name`, `redirectUris`, `scopes` or `accountStatus`, checked in that order.",
+                    Responses.invalidJson,
+                    Responses.OAuthClients.unknownField("secretHash", creatableClientFields),
+                    Responses.OAuthClients.invalidId,
+                    Responses.OAuthClients.reservedId("admin"),
+                    ...clientFieldErrors
+                ),
+                "409": errorResponse(
+                    "A stored or env client already has this id.",
+                    Responses.OAuthClients.idTaken
+                ),
+                "413": requestTooLarge
+            }
+        })
+    },
+    "/admin/oauth-clients/{id}": {
+        patch: sessionOperation({
+            summary: "Change an OAuth client",
+            description:
+                "Changes a stored client's details: send any of the fields, the others stay as they are. The id and secret can't change here. Removing a scope also removes its app scope `<id>:<scope>` from every API key holding it, so adding it back later doesn't give those keys access again; a key left without scopes stays listed and works nowhere. The change applies at once.",
+            parameters: [clientIdParameter],
+            requestBody: jsonBody(
+                {
+                    type: "object",
+                    minProperties: 1,
+                    additionalProperties: false,
+                    properties: clientFieldProperties
+                },
+                { name: "Example app (beta)", accountStatus: true }
+            ),
+            responses: {
+                "200": clientAnswer("Changed.", {
+                    ...exampleClient,
+                    name: "Example app (beta)",
+                    accountStatus: true,
+                    updatedAt: "2026-01-16T09:00:00.000Z"
+                }),
+                "400": errorResponse(
+                    "Invalid JSON, an empty body or one that isn't an object, an unknown field (`id`, `secretHash` and `source` included; the error names the first one and the allowed fields), or an invalid `name`, `redirectUris`, `scopes` or `accountStatus`, checked in that order, after the `404` and `409` checks.",
+                    Responses.invalidJson,
+                    Responses.OAuthClients.noChanges,
+                    Responses.OAuthClients.unknownField("id", editableClientFields),
+                    ...clientFieldErrors
+                ),
+                "404": clientNotFound,
+                "409": envClientConflict,
+                "413": requestTooLarge
+            }
+        }),
+        delete: sessionOperation({
+            summary: "Delete an OAuth client",
+            description:
+                "Deletes a stored client, so its credentials stop working at once, with its pending authorization codes and access tokens, and removes its app scopes `<id>:<scope>` from every API key (a key left without scopes stays listed and works nowhere). If `OAUTH_CLIENTS` also lists the id, that env client takes its place: remove it from the variable too.",
+            parameters: [clientIdParameter],
+            responses: {
+                "200": message("Deleted.", Responses.OAuthClients.deletedSuccess),
+                "404": clientNotFound,
+                "409": envClientConflict
+            }
+        })
+    },
+    "/admin/oauth-clients/{id}/secret": {
+        post: sessionOperation({
+            summary: "Rotate an OAuth client's secret",
+            description:
+                "Makes a new secret for a stored client, answered only here with `Cache-Control: no-store`. The old secret stops working at once, so give the app the new one straight away. A request body is ignored.",
+            parameters: [clientIdParameter],
+            responses: {
+                "200": secretAnswer("Rotated.", {}, {}),
+                "404": clientNotFound,
+                "409": envClientConflict
             }
         })
     }
