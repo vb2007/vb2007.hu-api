@@ -1,6 +1,6 @@
 # Admin endpoints
 
-Superuser-only endpoints for managing users, their upload quotas and file size limits, suspensions, MFA and API keys, every upload, short link and paste on the site, and pending registrations, for the site's totals and settings and the day's mail budget, and for clearing rate-limit lockouts. The superuser is the account whose e-mail matches `SUPERUSER_EMAIL` (see [dotenv-setup](./dotenv-setup.md)), logged in with the `__Host-VB-AUTH` cookie. The superuser's [API keys](./api-keys.md#scopes) with `admin:read` or `admin:write` work on every route but `DELETE /admin/rate-limits`, which needs the session, and can't [log out](#post-adminusersidlogout) the superuser's own account.
+Superuser-only endpoints for managing users, their upload quotas and file size limits, suspensions, MFA and API keys, every upload, short link and paste on the site, and pending registrations, for the site's totals and settings and the day's mail budget, for clearing rate-limit lockouts and for the OAuth clients. The superuser is the account whose e-mail matches `SUPERUSER_EMAIL` (see [dotenv-setup](./dotenv-setup.md)), logged in with the `__Host-VB-AUTH` cookie. The superuser's [API keys](./api-keys.md#scopes) with `admin:read` or `admin:write` work on every route but `DELETE /admin/rate-limits` and the [OAuth client](#oauth-clients) routes, which need the session, and can't [log out](#post-adminusersidlogout) the superuser's own account.
 
 | Route | What it does |
 | --- | --- |
@@ -24,6 +24,11 @@ Superuser-only endpoints for managing users, their upload quotas and file size l
 | `GET /admin/pastes` | Lists every paste with a short preview and its owner |
 | `GET /admin/pending-registrations` | Lists the sign-ups waiting for their code |
 | `DELETE /admin/pending-registrations/:id` | Removes a pending registration before it expires |
+| `GET /admin/oauth-clients` | Lists the OAuth clients |
+| `POST /admin/oauth-clients` | Registers an OAuth client and answers its secret once |
+| `PATCH /admin/oauth-clients/:id` | Changes an OAuth client's name, redirect URIs, scopes or `accountStatus` |
+| `POST /admin/oauth-clients/:id/secret` | Replaces an OAuth client's secret |
+| `DELETE /admin/oauth-clients/:id` | Deletes an OAuth client with its codes, access tokens and API key app scopes |
 
 Every route answers:
 
@@ -409,7 +414,13 @@ No parameters.
     "shortUrls": 35,
     "uploads": { "total": 80, "public": 12, "private": 68, "storedBytes": 524288000 },
     "pendingRegistrations": 3,
-    "settings": { "defaultUploadQuotaBytes": 10737418240, "maxFileSizeBytes": 104857600 }
+    "settings": {
+        "defaultUploadQuotaBytes": 10737418240,
+        "maxFileSizeBytes": 104857600,
+        "hasCustomDefaultUploadQuota": false,
+        "hasCustomMaxFileSize": false,
+        "envDefaults": { "defaultUploadQuotaBytes": 10737418240, "maxFileSizeBytes": 104857600 }
+    }
 }
 ```
 
@@ -418,6 +429,8 @@ No parameters.
 - `pendingRegistrations` counts the sign-ups waiting for their e-mail code whose 24-hour registration hasn't expired yet, even if their 15-minute code has (a new one can still be sent).
 - `settings.defaultUploadQuotaBytes` is the quota of users without their own: the one set through [`PATCH /admin/settings`](#patch-adminsettings), or `UPLOAD_USER_QUOTA_MB` (`10240` MB when unset) while none is.
 - `settings.maxFileSizeBytes` is the largest file one upload takes for users without their own limit: the one set through [`PATCH /admin/settings`](#patch-adminsettings), or `UPLOAD_MAX_FILESIZE` (`100` MB when unset) while none is.
+- `settings.hasCustomDefaultUploadQuota` and `settings.hasCustomMaxFileSize` say whether each is stored through [`PATCH /admin/settings`](#patch-adminsettings), and turn `false` once it's reset with `null`.
+- `settings.envDefaults` holds `UPLOAD_USER_QUOTA_MB` and `UPLOAD_MAX_FILESIZE` in bytes, the values a reset with `null` goes back to.
 
 ## `PATCH /admin/settings`
 
@@ -429,10 +442,19 @@ JSON body with one or both fields (unknown fields are ignored, a field left out 
 | `maxFileSizeBytes` | The default file size limit, for users without their own: integer from `1` up to `9007199254740991` (`Number.MAX_SAFE_INTEGER`) bytes, or `null` to go back to `UPLOAD_MAX_FILESIZE` |
 
 ```json
-{ "message": "Settings updated successfully.", "settings": { "defaultUploadQuotaBytes": 21474836480, "maxFileSizeBytes": 524288000 } }
+{
+    "message": "Settings updated successfully.",
+    "settings": {
+        "defaultUploadQuotaBytes": 21474836480,
+        "maxFileSizeBytes": 524288000,
+        "hasCustomDefaultUploadQuota": true,
+        "hasCustomMaxFileSize": true,
+        "envDefaults": { "defaultUploadQuotaBytes": 10737418240, "maxFileSizeBytes": 104857600 }
+    }
+}
 ```
 
-`settings` holds the values now in effect, like [`GET /admin/stats`](#get-adminstats). Both are stored in the `settings` collection and read on every use, so they apply at once: the default quota to every user without their own quota, the default file size limit to every upload that starts afterwards from a user without their own limit (its `413` messages give the new limit), to their `GET /uploads/usage` and to the admin user answers. A default below a user's usage is accepted: their files stay, but every new upload answers `413` (or `409` first while the account is at the 10000-upload cap, `UPLOADS_PER_ACCOUNT` in `src/constants/limits.ts`).
+`settings` holds the values now in effect, whether each is stored and the environment defaults, like [`GET /admin/stats`](#get-adminstats). Both are stored in the `settings` collection and read on every use, so they apply at once: the default quota to every user without their own quota, the default file size limit to every upload that starts afterwards from a user without their own limit (its `413` messages give the new limit), to their `GET /uploads/usage` and to the admin user answers. A default below a user's usage is accepted: their files stay, but every new upload answers `413` (or `409` first while the account is at the 10000-upload cap, `UPLOADS_PER_ACCOUNT` in `src/constants/limits.ts`).
 
 | Status | `error` | When |
 | --- | --- | --- |
@@ -583,3 +605,61 @@ The address can start registering again straight away. Verifying can still answe
 | --- | --- | --- |
 | `400` | `Invalid ID format: must be a 24 character HEX string.` | Invalid `:id` |
 | `404` | `There is no such pending registration with that ID.` | No such pending registration, e.g. already verified, removed or expired |
+
+## OAuth clients
+
+The [OAuth client registry](./oauth.md#client-registry), stored in the `oauthclients` collection. These routes need the superuser's session: any `Authorization` header answers `403` `This action needs a logged-in session: API keys aren't accepted here.`. Every change applies at once, no restart needed. A client answers as:
+
+```json
+{ "id": "example-app", "name": "Example app", "redirectUris": ["https://app.example.com/login/callback"], "scopes": ["submit"], "accountStatus": false, "source": "database", "createdAt": "2026-01-15T10:00:00.000Z", "updatedAt": "2026-01-15T10:00:00.000Z" }
+```
+
+`scopes` holds the client's own scope names, without the `<id>:` prefix of their app scopes. `source` is `database`, or `env` for a client only `OAUTH_CLIENTS` lists, whose `createdAt` and `updatedAt` are `null` and which these routes refuse to change, rotate or delete (`409` `This client comes from OAUTH_CLIENTS and can't be changed here: edit the variable and restart the API.`). The secret hash is never answered.
+
+The body fields are checked in this order, each with its own `400`:
+
+| `error` | When |
+| --- | --- |
+| `Unknown field <field>: send only <the route's fields>.` | A field the route doesn't take (`id`, `secretHash` and `source` included for `PATCH`; `secretHash` and `source` for `POST`) |
+| `id must be 1-64 lowercase letters, digits or hyphens, starting with a letter or digit.` | `POST` only |
+| `id <id> is taken by the API key scopes.` | `POST` only: `account`, `pastes`, `shorturls`, `uploads` or `admin` |
+| `name must be a non-empty string.` | Missing (on `POST`), blank or not a string |
+| `redirectUris must be a list of https URLs, or http ones on localhost, 127.0.0.1 or [::1], without a fragment.` | |
+| `scopes must be a list of distinct names of 1-64 lowercase letters, digits or hyphens each, starting with a letter or digit.` | |
+| `accountStatus must be true or false.` | |
+
+### `GET /admin/oauth-clients`
+
+Answers `{ "clients": [...] }`, every stored and env client sorted by id.
+
+### `POST /admin/oauth-clients`
+
+JSON body `{ id, name, redirectUris?, scopes?, accountStatus? }`; the lists default to empty and `accountStatus` to `false`. Answers `201` with `Cache-Control: no-store`, the client and its new secret (32 random bytes as hex), shown only here:
+
+```json
+{ "client": { "id": "example-app", "...": "..." }, "secret": "<64 hex digits>" }
+```
+
+| Status | `error` | When |
+| --- | --- | --- |
+| `400` | See the table above | An invalid body |
+| `409` | `An OAuth client with this id already exists.` | A stored or env client has the id |
+
+### `PATCH /admin/oauth-clients/:id`
+
+JSON body with any of `name`, `redirectUris`, `scopes` and `accountStatus`. Answers `200` `{ "client": {...} }`. Removing a scope also removes its app scope `<id>:<scope>` from every API key holding it; a key left without scopes stays listed and works nowhere.
+
+| Status | `error` | When |
+| --- | --- | --- |
+| `404` | `There is no such OAuth client.` | No client has the id |
+| `409` | `This client comes from OAUTH_CLIENTS and can't be changed here: edit the variable and restart the API.` | An env client |
+| `400` | `Nothing to update: send name, redirectUris, scopes or accountStatus.` | An empty body, or one that isn't an object. Checked after `404` and `409` |
+| `400` | See the table above | An invalid field |
+
+### `POST /admin/oauth-clients/:id/secret`
+
+No body. Replaces a stored client's secret: the old one stops working at once. Answers `200` `{ "secret": "<64 hex digits>" }` with `Cache-Control: no-store`, `404` or `409` like `PATCH`.
+
+### `DELETE /admin/oauth-clients/:id`
+
+Deletes a stored client, so its credentials stop working at once, with its pending authorization codes and access tokens, and removes its app scopes from every API key. Answers `200` `{ "message": "OAuth client deleted successfully." }`, `404` or `409` like `PATCH`. If `OAUTH_CLIENTS` also lists the id, that env client takes its place: remove it from the variable too.

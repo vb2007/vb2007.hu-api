@@ -64,3 +64,5 @@ curl -I "<url of the private upload from GET /upload/<privateUploadId>>"     # 2
 The signed URL answers `404` once it has expired or with `sig` changed.
 
 Successful responses also carry `X-Content-Type-Options: nosniff` and `Content-Disposition`.
+
+`.txt`, `.md` and `.csv` uploads are served as `text/plain`, `text/markdown` and `text/csv` with `charset=utf-8`, since the API only stores text uploads that are valid UTF-8. Every other type keeps its current content type (see [#659](https://github.com/vb2007/vb2007.hu-api/issues/659) for the ones that fall back to `application/octet-stream`).

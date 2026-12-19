@@ -16,6 +16,7 @@ import { Responses } from "../constants/responses";
 import { maxFileSizeBytes } from "../helpers/multer";
 import {
     defaultUploadQuotaBytes,
+    getAdminSettings,
     getUploadDefaults,
     maxFileSizeBytesOf
 } from "../helpers/uploadQuota";
@@ -96,6 +97,14 @@ const uploadAs = async (
         .expect(201);
 
     return response.body.upload;
+};
+
+const unstoredSettings = {
+    defaultUploadQuotaBytes,
+    maxFileSizeBytes,
+    hasCustomDefaultUploadQuota: false,
+    hasCustomMaxFileSize: false,
+    envDefaults: { defaultUploadQuotaBytes, maxFileSizeBytes }
 };
 
 const listUsers = (query: string, cookie: string = TestData.superuser.cookie): supertest.Test =>
@@ -2713,7 +2722,7 @@ describe("Admin API Tests", (): void => {
                     storedBytes: expect.any(Number)
                 },
                 pendingRegistrations: expect.any(Number),
-                settings: { defaultUploadQuotaBytes, maxFileSizeBytes }
+                settings: unstoredSettings
             });
         });
 
@@ -2782,7 +2791,7 @@ describe("Admin API Tests", (): void => {
 
         const expectedSettings = {
             message: Responses.Admin.settingsUpdatedSuccess,
-            settings: { defaultUploadQuotaBytes, maxFileSizeBytes }
+            settings: unstoredSettings
         };
 
         beforeAll(async (): Promise<void> => {
@@ -2937,6 +2946,102 @@ describe("Admin API Tests", (): void => {
                 }
             }
         );
+
+        it.each([
+            [
+                { defaultUploadQuotaBytes: 1024, maxFileSizeBytes: 2048 },
+                {
+                    defaultUploadQuotaBytes: 1024,
+                    maxFileSizeBytes: 2048,
+                    hasCustomDefaultUploadQuota: true,
+                    hasCustomMaxFileSize: true
+                }
+            ],
+            [
+                { defaultUploadQuotaBytes: 0, maxFileSizeBytes: null },
+                {
+                    defaultUploadQuotaBytes: 0,
+                    maxFileSizeBytes,
+                    hasCustomDefaultUploadQuota: true,
+                    hasCustomMaxFileSize: false
+                }
+            ],
+            [
+                { defaultUploadQuotaBytes: null, maxFileSizeBytes: 2048 },
+                {
+                    defaultUploadQuotaBytes,
+                    maxFileSizeBytes: 2048,
+                    hasCustomDefaultUploadQuota: false,
+                    hasCustomMaxFileSize: true
+                }
+            ],
+            [{ defaultUploadQuotaBytes: null, maxFileSizeBytes: null }, unstoredSettings]
+        ])(
+            "should give the admin settings of the stored defaults %p as %p",
+            async (stored: object, expected: object): Promise<void> => {
+                const getSettings: jest.SpyInstance = jest
+                    .spyOn(settingsDatabase, "getSettings")
+                    .mockResolvedValue({ id: "global", ...stored } as never);
+
+                try {
+                    expect(await getAdminSettings()).toEqual({
+                        envDefaults: { defaultUploadQuotaBytes, maxFileSizeBytes },
+                        ...expected
+                    });
+                    expect(getSettings).toHaveBeenCalledTimes(1);
+                } finally {
+                    getSettings.mockRestore();
+                }
+            }
+        );
+
+        it("should give unstored admin settings without a settings document", async (): Promise<void> => {
+            const getSettings: jest.SpyInstance = jest
+                .spyOn(settingsDatabase, "getSettings")
+                .mockResolvedValue(null);
+
+            try {
+                expect(await getAdminSettings()).toEqual(unstoredSettings);
+            } finally {
+                getSettings.mockRestore();
+            }
+        });
+
+        it("should answer a stored default with its flag and the env defaults", async (): Promise<void> => {
+            const updateStoredSettings: jest.SpyInstance = jest
+                .spyOn(settingsDatabase, "updateSettings")
+                .mockResolvedValue(undefined);
+            const getSettings: jest.SpyInstance = jest
+                .spyOn(settingsDatabase, "getSettings")
+                .mockResolvedValue({
+                    id: "global",
+                    defaultUploadQuotaBytes: 1024,
+                    maxFileSizeBytes: null
+                });
+            const res = { status: jest.fn(), json: jest.fn() } as unknown as express.Response;
+            (res.status as jest.Mock).mockReturnValue(res);
+
+            try {
+                await updateSettingsHandler(
+                    { body: { defaultUploadQuotaBytes: 1024 } } as express.Request,
+                    res,
+                    jest.fn()
+                );
+
+                expect(res.status).toHaveBeenCalledWith(200);
+                expect(res.json).toHaveBeenCalledWith({
+                    message: Responses.Admin.settingsUpdatedSuccess,
+                    settings: {
+                        ...unstoredSettings,
+                        defaultUploadQuotaBytes: 1024,
+                        hasCustomDefaultUploadQuota: true
+                    }
+                });
+            } finally {
+                updateStoredSettings.mockRestore();
+                getSettings.mockRestore();
+            }
+        });
 
         it.each([
             [null, 2048],

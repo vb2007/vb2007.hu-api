@@ -2,6 +2,8 @@ import express from "express";
 
 import {
     clearRateLimitLockouts,
+    createOauthClient,
+    deleteOauthClient,
     deleteUser,
     getMailBudget,
     getStats,
@@ -11,18 +13,21 @@ import {
     listShortUrls,
     listUploads,
     listUserUploads,
+    listOauthClients,
     listUsers,
     logoutUser,
     removePendingRegistration,
     renameUser,
     resetUserMfa,
     revokeUserApiKeys,
+    rotateOauthClientSecret,
+    updateOauthClientDetails,
     updateSettings,
     updateUserSuspension,
     updateUserUploadMaxFileSize,
     updateUserUploadQuota
 } from "../controllers/admin";
-import { isAuthenticated, isAuthenticatedWith, isSuperuser } from "../middlewares";
+import { isAuthenticated, isAuthenticatedWith, isSuperuser, noStore } from "../middlewares";
 
 export default (router: express.Router): void => {
     router.get("/admin/users", isAuthenticatedWith("admin:read"), isSuperuser, listUsers);
@@ -100,4 +105,20 @@ export default (router: express.Router): void => {
         isSuperuser,
         removePendingRegistration
     );
+    router.get("/admin/oauth-clients", isAuthenticated, isSuperuser, listOauthClients);
+    router.post("/admin/oauth-clients", isAuthenticated, isSuperuser, noStore, createOauthClient);
+    router.patch(
+        "/admin/oauth-clients/:id",
+        isAuthenticated,
+        isSuperuser,
+        updateOauthClientDetails
+    );
+    router.post(
+        "/admin/oauth-clients/:id/secret",
+        isAuthenticated,
+        isSuperuser,
+        noStore,
+        rotateOauthClientSecret
+    );
+    router.delete("/admin/oauth-clients/:id", isAuthenticated, isSuperuser, deleteOauthClient);
 };

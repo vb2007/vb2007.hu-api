@@ -1369,6 +1369,46 @@ describe("User Uploads API Tests", (): void => {
             await expectUnsupported(utf16, "notes.txt", "text/plain");
         });
 
+        it("should reject a Latin-1 .txt file instead of storing it as .mp3", async (): Promise<void> => {
+            const latin1: Buffer = Buffer.from("\u00ff\u00fb plain text \u00e9\n", "latin1");
+            await expectUnsupported(latin1, "notes.txt", "text/plain");
+        });
+
+        it("should reject a Latin-1 .txt file instead of storing it as .aac", async (): Promise<void> => {
+            const latin1: Buffer = Buffer.from("\u00ff\u00f1 caf\u00e9\n", "latin1");
+            await expectUnsupported(latin1, "notes.txt", "text/plain");
+        });
+
+        it("should store a UTF-8 .txt file starting with ID3 as text", async (): Promise<void> => {
+            await expectStored(Buffer.from("ID3 tag notes\n"), "notes.txt", "text/plain", ".txt");
+        });
+
+        it.each([
+            ["BMW service log\n", "notes.txt", "text/plain", ".txt"],
+            ["GIF89a was a good year\n", "notes.txt", "text/plain", ".txt"],
+            ["%PDF export notes\n", "notes.md", "text/markdown", ".md"],
+            ["fLaC encoder notes\n", "notes.csv", "text/csv", ".csv"],
+            ["PK\u0003\u0004 zip header notes\n", "notes.txt", "text/plain", ".txt"]
+        ])(
+            "should store UTF-8 text starting %j as %s",
+            async (
+                text: string,
+                fileName: string,
+                mimeType: string,
+                extension: string
+            ): Promise<void> => {
+                await expectStored(Buffer.from(text), fileName, mimeType, extension);
+            }
+        );
+
+        it("should reject an MPEG Layer III file named .txt", async (): Promise<void> => {
+            const frame: Buffer = Buffer.concat([
+                Buffer.from([0xff, 0xfb, 0x90, 0x00]),
+                Buffer.alloc(413)
+            ]);
+            await expectUnsupported(Buffer.concat([frame, frame]), "song.txt", "text/plain");
+        });
+
         it("should reject a .txt file with NUL bytes", async (): Promise<void> => {
             await expectUnsupported(Buffer.from("hi\u0000there"), "notes.txt", "text/plain");
         });
@@ -1403,17 +1443,54 @@ describe("User Uploads API Tests", (): void => {
             );
         });
 
-        it("should refuse a .json file over the validation limit without reading it", async (): Promise<void> => {
+        it("should accept a .txt file with a multi-byte character split across read chunks", async (): Promise<void> => {
+            await expectStored(
+                Buffer.from(`${"a".repeat(64 * 1024 - 1)}\u00e9 tail`),
+                "split.txt",
+                "text/plain",
+                ".txt"
+            );
+        });
+
+        it("should reject a .txt file with invalid UTF-8 split across read chunks", async (): Promise<void> => {
+            await expectUnsupported(
+                Buffer.concat([Buffer.alloc(64 * 1024 - 1, "a"), Buffer.from([0xe2, 0x82, 0x41])]),
+                "split.txt",
+                "text/plain"
+            );
+        });
+
+        it("should reject a .txt file that ends in a truncated UTF-8 sequence", async (): Promise<void> => {
+            await expectUnsupported(
+                Buffer.concat([Buffer.alloc(64 * 1024, "a"), Buffer.from([0xe2, 0x82])]),
+                "truncated.txt",
+                "text/plain"
+            );
+        });
+
+        it("should reject a .txt file with a NUL byte after the first read chunk", async (): Promise<void> => {
+            await expectUnsupported(
+                Buffer.from(`${"a".repeat(70000)}\u0000tail`),
+                "late-nul.txt",
+                "text/plain"
+            );
+        });
+
+        it("should refuse a .json file over the validation limit and stream a .txt file without reading either whole", async (): Promise<void> => {
             const fileTypeHelper: string = path.join(__dirname, "..", "helpers", "fileType");
-            const detectWithReads = async (filePath: string): Promise<string> => {
+            const detectWithReads = async (
+                filePath: string,
+                fileName: string = "data.json"
+            ): Promise<string> => {
                 const { stdout } = await promisify(execFile)(
                     process.execPath,
                     [
                         "-r",
                         "ts-node/register",
                         "-e",
-                        `const fs = require("fs"); const readFile = fs.promises.readFile; let reads = 0; fs.promises.readFile = (...args) => (reads++, readFile(...args)); require(${JSON.stringify(fileTypeHelper)}).detectUploadType(process.argv[1], "data.json").then((type) => console.log(type?.extension ?? "none", reads))`,
-                        filePath
+                        `const fs = require("fs"); const readFile = fs.promises.readFile; let reads = 0; fs.promises.readFile = (...args) => (reads++, readFile(...args)); require(${JSON.stringify(fileTypeHelper)}).detectUploadType(process.argv[1], process.argv[2]).then((type) => console.log(type?.extension ?? "none", reads))`,
+                        filePath,
+                        fileName
                     ],
                     { env: { ...process.env, TS_NODE_TRANSPILE_ONLY: "true" } }
                 );
@@ -1434,6 +1511,10 @@ describe("User Uploads API Tests", (): void => {
                 expect(
                     await detectWithReads(writeJson(dir, UPLOAD_JSON_VALIDATION_MAX_BYTES + 1))
                 ).toBe("none 0");
+
+                const textPath: string = path.join(dir, "large.txt");
+                fs.writeFileSync(textPath, "a".repeat(UPLOAD_JSON_VALIDATION_MAX_BYTES * 2));
+                expect(await detectWithReads(textPath, "large.txt")).toBe(".txt 0");
             } finally {
                 fs.rmSync(dir, { recursive: true, force: true });
             }

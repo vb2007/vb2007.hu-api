@@ -1,7 +1,7 @@
 import dotenv from "dotenv";
 
 import { UPLOAD_CATEGORIES, UploadCategory } from "../constants/uploads";
-import { getSettings } from "../database/settings";
+import { Settings, getSettings } from "../database/settings";
 import { getUserUploadQuota } from "../database/users";
 import { getUploadUsageByUser } from "../database/userUploads";
 import { parsePositiveInteger } from "./index";
@@ -33,12 +33,28 @@ export interface UploadDefaults {
     maxFileSizeBytes: number;
 }
 
-export const getUploadDefaults = async (): Promise<UploadDefaults> => {
+export interface AdminSettings extends UploadDefaults {
+    hasCustomDefaultUploadQuota: boolean;
+    hasCustomMaxFileSize: boolean;
+    envDefaults: UploadDefaults;
+}
+
+const uploadDefaultsOf = (settings: Partial<Settings> | null): UploadDefaults => ({
+    defaultUploadQuotaBytes: settings?.defaultUploadQuotaBytes ?? defaultUploadQuotaBytes,
+    maxFileSizeBytes: settings?.maxFileSizeBytes ?? maxFileSizeBytes
+});
+
+export const getUploadDefaults = async (): Promise<UploadDefaults> =>
+    uploadDefaultsOf(await getSettings());
+
+export const getAdminSettings = async (): Promise<AdminSettings> => {
     const settings = await getSettings();
 
     return {
-        defaultUploadQuotaBytes: settings?.defaultUploadQuotaBytes ?? defaultUploadQuotaBytes,
-        maxFileSizeBytes: settings?.maxFileSizeBytes ?? maxFileSizeBytes
+        ...uploadDefaultsOf(settings),
+        hasCustomDefaultUploadQuota: settings?.defaultUploadQuotaBytes != null,
+        hasCustomMaxFileSize: settings?.maxFileSizeBytes != null,
+        envDefaults: { defaultUploadQuotaBytes, maxFileSizeBytes }
     };
 };
 

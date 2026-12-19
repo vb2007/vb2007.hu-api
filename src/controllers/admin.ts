@@ -1,5 +1,6 @@
+import crypto from "crypto";
 import express from "express";
-import { isEmpty, pick } from "lodash";
+import { isEmpty, isPlainObject, pick, without } from "lodash";
 
 import {
     countUsers,
@@ -16,8 +17,16 @@ import {
     setUserUploadQuota
 } from "../database/users";
 import { Settings, updateSettings as updateStoredSettings } from "../database/settings";
-import { deleteUserOauthCodes } from "../database/oauthCodes";
-import { deleteUserOauthAccessTokens } from "../database/oauthAccessTokens";
+import { deleteClientOauthCodes, deleteUserOauthCodes } from "../database/oauthCodes";
+import {
+    deleteClientOauthAccessTokens,
+    deleteUserOauthAccessTokens
+} from "../database/oauthAccessTokens";
+import {
+    deleteOauthClient as deleteStoredOauthClient,
+    saveOauthClient,
+    updateOauthClient
+} from "../database/oauthClients";
 import {
     findUploads,
     findUploadsByUser,
@@ -31,7 +40,7 @@ import {
     findPendingRegistrations
 } from "../database/pendingRegistrations";
 import { resetMfa } from "../database/mfa";
-import { removeAllApiKeys } from "../database/apiKeys";
+import { removeAllApiKeys, removeScopesFromApiKeys } from "../database/apiKeys";
 import { toApiKeyListItem } from "../helpers/apiKeys";
 import { Responses } from "../constants/responses";
 import { SecurityChanges } from "../constants/emails";
@@ -67,11 +76,21 @@ import {
     toShortUrlListOptions,
     toShortUrlPagination
 } from "../helpers/shortUrls";
-import { calculateUploadUsage, getUploadDefaults } from "../helpers/uploadQuota";
+import { calculateUploadUsage, getAdminSettings, getUploadDefaults } from "../helpers/uploadQuota";
 import { removeUserContent } from "../helpers/userContent";
 import { isUsernameTaken, usernameFormatError } from "../helpers/username";
 import { clearRateLimits } from "../middlewares/rateLimit";
-import { findClient } from "../helpers/oauthClients";
+import {
+    OauthClient,
+    RegisteredClient,
+    clientProblem,
+    creatableClientFields,
+    editableClientFields,
+    findClient,
+    hashClientSecret,
+    listClients,
+    loadOauthClients
+} from "../helpers/oauthClients";
 import {
     findInvalidUploadListParam,
     toUploadListOptions,
@@ -605,7 +624,7 @@ export const getStats = async (
                 countShortUrls(),
                 getUploadTotalsByVisibility(),
                 countPendingRegistrations(),
-                getUploadDefaults()
+                getAdminSettings()
             ]);
 
         return res.status(200).json({
@@ -651,7 +670,7 @@ export const updateSettings = async (
 
         return res.status(200).json({
             message: Responses.Admin.settingsUpdatedSuccess,
-            settings: await getUploadDefaults()
+            settings: await getAdminSettings()
         });
     } catch (error) {
         return next(error);
@@ -771,6 +790,193 @@ export const removePendingRegistration = async (
         }
 
         return res.status(200).json({ message: Responses.Admin.pendingRegistrationRemovedSuccess });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+const toAdminClient = (client: RegisteredClient) =>
+    pick(client, [
+        "id",
+        "name",
+        "redirectUris",
+        "scopes",
+        "accountStatus",
+        "source",
+        "createdAt",
+        "updatedAt"
+    ]);
+
+const bodyOf = (req: express.Request): Record<string, unknown> =>
+    isPlainObject(req.body) ? req.body : {};
+
+const createClientSecret = (): string => crypto.randomBytes(32).toString("hex");
+
+const appScopesPattern = (id: string, scopes: string[] = ["[a-z0-9-]+"]): RegExp =>
+    new RegExp(`^${id}:(?:${scopes.join("|")})$`);
+
+const storedClientOf = (req: express.Request, res: express.Response): RegisteredClient | null => {
+    const client: RegisteredClient | null = findClient(req.params.id);
+
+    if (!client) {
+        res.status(404).json({ error: Responses.OAuth.clientNotFound });
+        return null;
+    }
+
+    if (client.source === "env") {
+        res.status(409).json({ error: Responses.OAuthClients.envClient });
+        return null;
+    }
+
+    return client;
+};
+
+export const listOauthClients = (req: express.Request, res: express.Response) =>
+    res.status(200).json({ clients: listClients().map(toAdminClient) });
+
+export const createOauthClient = async (
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction
+) => {
+    try {
+        const fields: Record<string, unknown> = {
+            redirectUris: [],
+            scopes: [],
+            accountStatus: false,
+            ...bodyOf(req)
+        };
+        const problem: string | null = clientProblem(fields, creatableClientFields);
+
+        if (problem) {
+            return res.status(400).json({ error: problem });
+        }
+
+        const client = fields as unknown as Omit<OauthClient, "secretHash">;
+
+        if (findClient(client.id)) {
+            return res.status(409).json({ error: Responses.OAuthClients.idTaken });
+        }
+
+        const secret: string = createClientSecret();
+        const now: Date = new Date();
+
+        await saveOauthClient({
+            ...client,
+            secretHash: hashClientSecret(secret),
+            createdAt: now,
+            updatedAt: now
+        });
+        await loadOauthClients();
+
+        return res.status(201).json({ client: toAdminClient(findClient(client.id)), secret });
+    } catch (error) {
+        if (isDuplicateKeyError(error)) {
+            return res.status(409).json({ error: Responses.OAuthClients.idTaken });
+        }
+
+        return next(error);
+    }
+};
+
+export const updateOauthClientDetails = async (
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction
+) => {
+    try {
+        const client: RegisteredClient | null = storedClientOf(req, res);
+
+        if (!client) {
+            return;
+        }
+
+        const changes: Record<string, unknown> = bodyOf(req);
+
+        if (isEmpty(changes)) {
+            return res.status(400).json({ error: Responses.OAuthClients.noChanges });
+        }
+
+        const problem: string | null = clientProblem(
+            { ...pick(client, editableClientFields), ...changes },
+            editableClientFields
+        );
+
+        if (problem) {
+            return res.status(400).json({ error: problem });
+        }
+
+        if (!(await updateOauthClient(client.id, changes))) {
+            return res.status(404).json({ error: Responses.OAuth.clientNotFound });
+        }
+
+        await loadOauthClients();
+
+        const removedScopes: string[] = without(
+            client.scopes,
+            ...((changes.scopes as string[]) ?? client.scopes)
+        );
+
+        if (removedScopes.length > 0) {
+            await removeScopesFromApiKeys(appScopesPattern(client.id, removedScopes));
+        }
+
+        return res.status(200).json({ client: toAdminClient(findClient(client.id)) });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+export const rotateOauthClientSecret = async (
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction
+) => {
+    try {
+        const client: RegisteredClient | null = storedClientOf(req, res);
+
+        if (!client) {
+            return;
+        }
+
+        const secret: string = createClientSecret();
+
+        if (!(await updateOauthClient(client.id, { secretHash: hashClientSecret(secret) }))) {
+            return res.status(404).json({ error: Responses.OAuth.clientNotFound });
+        }
+
+        await loadOauthClients();
+
+        return res.status(200).json({ secret });
+    } catch (error) {
+        return next(error);
+    }
+};
+
+export const deleteOauthClient = async (
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction
+) => {
+    try {
+        const client: RegisteredClient | null = storedClientOf(req, res);
+
+        if (!client) {
+            return;
+        }
+
+        const deleted: number = await deleteStoredOauthClient(client.id);
+        await loadOauthClients();
+
+        if (!deleted) {
+            return res.status(404).json({ error: Responses.OAuth.clientNotFound });
+        }
+
+        await deleteClientOauthCodes(client.id);
+        await deleteClientOauthAccessTokens(client.id);
+        await removeScopesFromApiKeys(appScopesPattern(client.id));
+
+        return res.status(200).json({ message: Responses.OAuthClients.deletedSuccess });
     } catch (error) {
         return next(error);
     }
