@@ -20,6 +20,7 @@ import { closeWhenBodyUnread, continueWhenBodyRead } from "./helpers/requestBody
 import { shutDownOnSignals } from "./helpers/shutdown";
 import { schedulePartialUploadRemoval } from "./helpers/partialUploads";
 import { isDatabaseReachable } from "./helpers/prisma";
+import { loadOauthClients } from "./helpers/oauthClients";
 
 dotenv.config();
 
@@ -78,9 +79,22 @@ server.on("checkContinue", continueWhenBodyRead(server));
 
 const ip: string = process.env.APP_IP;
 const port: number = Number(process.env.APP_PORT);
-server.listen(port, ip, (): void => {
-    console.log(`Server is running on http://${ip}:${port}`);
-});
+loadOauthClients()
+    .then((shadowedIds: string[]): void => {
+        if (shadowedIds.length > 0) {
+            console.warn(
+                `OAUTH_CLIENTS lists clients that are also stored in the database, which win: ${shadowedIds.join(", ")}. Remove them from OAUTH_CLIENTS.`
+            );
+        }
+
+        server.listen(port, ip, (): void => {
+            console.log(`Server is running on http://${ip}:${port}`);
+        });
+    })
+    .catch((error: unknown): void => {
+        console.error("OAuth clients not loaded:", error);
+        process.exit(1);
+    });
 
 schedulePartialUploadRemoval();
 

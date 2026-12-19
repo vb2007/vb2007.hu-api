@@ -5,6 +5,7 @@ import { isPlainObject } from "lodash";
 
 import { API_KEY_SCOPES } from "../constants/limits";
 import { Responses } from "../constants/responses";
+import { StoredOauthClient, findStoredOauthClients } from "../database/oauthClients";
 import { hasOneAuthorization } from ".";
 
 dotenv.config();
@@ -18,6 +19,12 @@ export interface OauthClient {
     accountStatus: boolean;
 }
 
+export interface RegisteredClient extends OauthClient {
+    source: "database" | "env";
+    createdAt: Date | null;
+    updatedAt: Date | null;
+}
+
 const clientFields: string[] = [
     "id",
     "name",
@@ -26,6 +33,16 @@ const clientFields: string[] = [
     "scopes",
     "accountStatus"
 ];
+
+export const creatableClientFields: string[] = [
+    "id",
+    "name",
+    "redirectUris",
+    "scopes",
+    "accountStatus"
+];
+
+export const editableClientFields: string[] = ["name", "redirectUris", "scopes", "accountStatus"];
 
 const namePattern: RegExp = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
@@ -49,45 +66,44 @@ const isRedirectUrl = ({ protocol, hostname }: URL): boolean =>
 const isRedirectUri = (value: string): boolean =>
     URL.canParse(value) && isRedirectUrl(new URL(value)) && !value.includes("#");
 
-const clientProblem = (client: Record<string, unknown>): string | null => {
-    const { id, name, secretHash, redirectUris, scopes, accountStatus } = client;
+const fieldProblems: Record<string, (value: unknown) => string | null> = {
+    id: (id) =>
+        typeof id !== "string" || !isName(id)
+            ? Responses.OAuthClients.invalidId
+            : reservedIds.includes(id)
+              ? Responses.OAuthClients.reservedId(id)
+              : null,
+    name: (name) =>
+        typeof name !== "string" || name.trim() === "" ? Responses.OAuthClients.invalidName : null,
+    secretHash: (secretHash) =>
+        typeof secretHash !== "string" || !secretHashPattern.test(secretHash)
+            ? Responses.OAuthClients.invalidSecretHash
+            : null,
+    redirectUris: (redirectUris) =>
+        isListOf(redirectUris, isRedirectUri) ? null : Responses.OAuthClients.invalidRedirectUris,
+    scopes: (scopes) =>
+        isListOf(scopes, isName) && new Set(scopes).size === scopes.length
+            ? null
+            : Responses.OAuthClients.invalidScopes,
+    accountStatus: (accountStatus) =>
+        accountStatus !== undefined && typeof accountStatus !== "boolean"
+            ? Responses.OAuthClients.invalidAccountStatus
+            : null
+};
+
+export const clientProblem = (
+    client: Record<string, unknown>,
+    fields: string[] = clientFields
+): string | null => {
     const unknownField: string | undefined = Object.keys(client).find(
-        (field: string): boolean => !clientFields.includes(field)
+        (field: string): boolean => !fields.includes(field)
     );
 
     if (unknownField !== undefined) {
-        return `unknown field ${unknownField}: a client only has ${clientFields.join(", ")}`;
+        return Responses.OAuthClients.unknownField(unknownField, fields);
     }
 
-    if (typeof id !== "string" || !isName(id)) {
-        return "id must be 1-64 lowercase letters, digits or hyphens, starting with a letter or digit";
-    }
-
-    if (reservedIds.includes(id)) {
-        return `id ${id} is taken by the API key scopes`;
-    }
-
-    if (typeof name !== "string" || name.trim() === "") {
-        return "name must be a non-empty string";
-    }
-
-    if (typeof secretHash !== "string" || !secretHashPattern.test(secretHash)) {
-        return "secretHash must be the client secret's SHA-256 as 64 lowercase hex digits";
-    }
-
-    if (!isListOf(redirectUris, isRedirectUri)) {
-        return "redirectUris must be a list of https URLs, or http ones on localhost, 127.0.0.1 or [::1], without a fragment";
-    }
-
-    if (!isListOf(scopes, isName) || new Set(scopes).size !== scopes.length) {
-        return "scopes must be a list of distinct names of 1-64 lowercase letters, digits or hyphens each";
-    }
-
-    if (accountStatus !== undefined && typeof accountStatus !== "boolean") {
-        return "accountStatus must be true or false when given";
-    }
-
-    return null;
+    return fields.map((field: string) => fieldProblems[field](client[field])).find(Boolean) ?? null;
 };
 
 const parseJson = (value: string): unknown => {
@@ -128,11 +144,47 @@ export const parseOauthClients = (value: string | undefined): OauthClient[] => {
     });
 };
 
-const clients: Map<string, OauthClient> = new Map(
-    parseOauthClients(process.env.OAUTH_CLIENTS).map((client: OauthClient) => [client.id, client])
+const envClients: RegisteredClient[] = parseOauthClients(process.env.OAUTH_CLIENTS).map(
+    (client: OauthClient): RegisteredClient => ({
+        ...client,
+        source: "env",
+        createdAt: null,
+        updatedAt: null
+    })
 );
 
-export const findClient = (id: string): OauthClient | null => clients.get(id) ?? null;
+let clients: Map<string, RegisteredClient> = new Map(
+    envClients.map((client: RegisteredClient) => [client.id, client])
+);
+
+const loadStoredClients = async (): Promise<string[]> => {
+    const stored: RegisteredClient[] = (await findStoredOauthClients()).map(
+        (client: StoredOauthClient): RegisteredClient => ({ ...client, source: "database" })
+    );
+
+    clients = new Map(
+        [...envClients, ...stored].map((client: RegisteredClient) => [client.id, client])
+    );
+
+    return stored
+        .filter(({ id }: RegisteredClient): boolean => envClients.some((env) => env.id === id))
+        .map(({ id }: RegisteredClient): string => id);
+};
+
+let loading: Promise<string[]> = Promise.resolve([]);
+
+export const loadOauthClients = (): Promise<string[]> => {
+    loading = loading.catch((): string[] => []).then(loadStoredClients);
+
+    return loading;
+};
+
+export const findClient = (id: string): RegisteredClient | null => clients.get(id) ?? null;
+
+export const listClients = (): RegisteredClient[] =>
+    [...clients.values()].sort((a: RegisteredClient, b: RegisteredClient): number =>
+        a.id < b.id ? -1 : 1
+    );
 
 export const clientScopes = ({ id, scopes }: OauthClient): string[] =>
     scopes.map((scope: string): string => `${id}:${scope}`);

@@ -27,3 +27,6 @@ export const findOauthAccessToken = (hash: string) =>
 
 export const deleteUserOauthAccessTokens = (userId: string) =>
     db.orm.oauthaccesstokens.where({ userId }).deleteAndCount();
+
+export const deleteClientOauthAccessTokens = (clientId: string) =>
+    db.orm.oauthaccesstokens.where({ clientId }).deleteAndCount();

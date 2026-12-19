@@ -12,6 +12,18 @@ export default async (): Promise<void> => {
 
     await deleteTestUsers(isRunEmail);
     await runQuery(db.query.from("pendingregistrations").match(isRunEmail).deleteMany());
+    await runQuery(
+        db.query
+            .from("oauthclients")
+            .match(
+                MongoFieldFilter.of(
+                    "_id",
+                    "$regex",
+                    MongoParamRef.of(new RegExp(`^test-${process.env.TEST_RUN_ID}-`))
+                )
+            )
+            .deleteMany()
+    );
 
     if (process.env.TEST_SUPERUSER_ID) {
         await deleteTestUsers(idIs(process.env.TEST_SUPERUSER_ID));

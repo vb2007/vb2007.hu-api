@@ -23,7 +23,7 @@ import type {
 } from '@prisma/orm-mongo/contract/types';
 
 export type StorageHash =
-  StorageHashBase<'c0d89486f95131424437ac1f26e8056a3685288825c14e7567a02115716019af'>;
+  StorageHashBase<'d66b40bf9586db2b757c71fc3aab5ce53ab3c46e1057a48bc94f28a5b729ece3'>;
 export type ExecutionHash = ExecutionHashBase<string>;
 export type ProfileHash =
   ProfileHashBase<'251b3ce23f6c9f561892e7c1af9d2cc941a13d64ba1aa7226b90036b09568cc3'>;
@@ -97,6 +97,17 @@ export namespace Models {
     expiresAt: FieldOutputTypes['__unbound__']['OauthAccessToken']['expiresAt'];
     id: FieldOutputTypes['__unbound__']['OauthAccessToken']['id'];
     userId: FieldOutputTypes['__unbound__']['OauthAccessToken']['userId'];
+    readonly [RelationKeys]?: never;
+  };
+  export type unbound_OauthClient = {
+    accountStatus: FieldOutputTypes['__unbound__']['OauthClient']['accountStatus'];
+    createdAt: FieldOutputTypes['__unbound__']['OauthClient']['createdAt'];
+    id: FieldOutputTypes['__unbound__']['OauthClient']['id'];
+    name: FieldOutputTypes['__unbound__']['OauthClient']['name'];
+    redirectUris: FieldOutputTypes['__unbound__']['OauthClient']['redirectUris'];
+    scopes: FieldOutputTypes['__unbound__']['OauthClient']['scopes'];
+    secretHash: FieldOutputTypes['__unbound__']['OauthClient']['secretHash'];
+    updatedAt: FieldOutputTypes['__unbound__']['OauthClient']['updatedAt'];
     readonly [RelationKeys]?: never;
   };
   export type unbound_OauthCode = {
@@ -185,6 +196,7 @@ export declare const models: {
   __unbound__: {
     Migration: Models.unbound_Migration;
     OauthAccessToken: Models.unbound_OauthAccessToken;
+    OauthClient: Models.unbound_OauthClient;
     OauthCode: Models.unbound_OauthCode;
     PasskeyChallenge: Models.unbound_PasskeyChallenge;
     Pastebin: Models.unbound_Pastebin;
@@ -253,6 +265,44 @@ type ContractBase = Omit<
                     readonly userId: { readonly bsonType: 'objectId' };
                   };
                   readonly required: readonly ['_id', 'clientId', 'expiresAt', 'userId'];
+                };
+                readonly kind: 'mongo-validator';
+                readonly validationAction: 'error';
+                readonly validationLevel: 'strict';
+              };
+            };
+            readonly oauthclients: {
+              readonly kind: 'mongo-collection';
+              readonly validator: {
+                readonly jsonSchema: {
+                  readonly additionalProperties: false;
+                  readonly bsonType: 'object';
+                  readonly properties: {
+                    readonly _id: { readonly bsonType: 'string' };
+                    readonly accountStatus: { readonly bsonType: 'bool' };
+                    readonly createdAt: { readonly bsonType: 'date' };
+                    readonly name: { readonly bsonType: 'string' };
+                    readonly redirectUris: {
+                      readonly bsonType: 'array';
+                      readonly items: { readonly bsonType: 'string' };
+                    };
+                    readonly scopes: {
+                      readonly bsonType: 'array';
+                      readonly items: { readonly bsonType: 'string' };
+                    };
+                    readonly secretHash: { readonly bsonType: 'string' };
+                    readonly updatedAt: { readonly bsonType: 'date' };
+                  };
+                  readonly required: readonly [
+                    '_id',
+                    'accountStatus',
+                    'createdAt',
+                    'name',
+                    'redirectUris',
+                    'scopes',
+                    'secretHash',
+                    'updatedAt',
+                  ];
                 };
                 readonly kind: 'mongo-validator';
                 readonly validationAction: 'error';
@@ -1361,6 +1411,10 @@ type ContractBase = Omit<
       readonly namespace: '__unbound__' & NamespaceId;
       readonly model: 'OauthAccessToken';
     };
+    readonly oauthclients: {
+      readonly namespace: '__unbound__' & NamespaceId;
+      readonly model: 'OauthClient';
+    };
     readonly oauthcodes: {
       readonly namespace: '__unbound__' & NamespaceId;
       readonly model: 'OauthCode';
@@ -1447,6 +1501,58 @@ type ContractBase = Omit<
                 readonly expiresAt: { readonly field: 'expiresAt' };
                 readonly id: { readonly field: '_id' };
                 readonly userId: { readonly field: 'userId' };
+              };
+            };
+          };
+          readonly OauthClient: {
+            readonly fields: {
+              readonly accountStatus: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/bool@1' };
+              };
+              readonly createdAt: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/date@1' };
+              };
+              readonly id: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/string@1' };
+              };
+              readonly name: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/string@1' };
+              };
+              readonly redirectUris: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/string@1' };
+                readonly many: { readonly elementNullable: false };
+              };
+              readonly scopes: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/string@1' };
+                readonly many: { readonly elementNullable: false };
+              };
+              readonly secretHash: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/string@1' };
+              };
+              readonly updatedAt: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'mongo/date@1' };
+              };
+            };
+            readonly relations: Record<string, never>;
+            readonly storage: {
+              readonly collection: 'oauthclients';
+              readonly fields: {
+                readonly accountStatus: { readonly field: 'accountStatus' };
+                readonly createdAt: { readonly field: 'createdAt' };
+                readonly id: { readonly field: '_id' };
+                readonly name: { readonly field: 'name' };
+                readonly redirectUris: { readonly field: 'redirectUris' };
+                readonly scopes: { readonly field: 'scopes' };
+                readonly secretHash: { readonly field: 'secretHash' };
+                readonly updatedAt: { readonly field: 'updatedAt' };
               };
             };
           };
