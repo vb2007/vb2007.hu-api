@@ -87,17 +87,23 @@ export const detectUploadType = async (
     filePath: string,
     originalFileName: string
 ): Promise<AllowedUploadType | undefined> => {
+    const textType: AllowedUploadType | undefined = await detectTextType(
+        filePath,
+        originalFileName
+    );
+
+    if (textType) {
+        return textType;
+    }
+
     const { fileTypeFromFile } = await import("file-type");
     const detected = await fileTypeFromFile(filePath);
 
     if (
         !detected ||
+        rejectedDetectedExtensions.includes(detected.ext) ||
         (textCheckedDetectedExtensions.includes(detected.ext) && hasTextExtension(originalFileName))
     ) {
-        return detectTextType(filePath, originalFileName);
-    }
-
-    if (rejectedDetectedExtensions.includes(detected.ext)) {
         return undefined;
     }
 
