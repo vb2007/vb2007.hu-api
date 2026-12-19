@@ -108,6 +108,7 @@ export const ACCOUNT_STATUS_REQUESTS_WINDOW_MS: number = 60 * 1000;
 export const ACCOUNT_STATUS_REQUESTS_PER_CLIENT: number = 120;
 export const OAUTH_STATUS_ENTRIES_MAX: number = 200;
 export const OAUTH_CODE_SECONDS: number = 60;
+export const OAUTH_ACCESS_TOKEN_SECONDS: number = 5 * 60;
 export const OAUTH_PARAM_MAX_LENGTH: number = 512;
 export const OAUTH_AUTHORIZATIONS_WINDOW_MS: number = 60 * 1000;
 export const OAUTH_AUTHORIZATIONS_PER_ACCOUNT: number = 30;

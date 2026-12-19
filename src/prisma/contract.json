@@ -8,6 +8,10 @@
       "model": "Migration",
       "namespace": "__unbound__"
     },
+    "oauthaccesstokens": {
+      "model": "OauthAccessToken",
+      "namespace": "__unbound__"
+    },
     "oauthcodes": {
       "model": "OauthCode",
       "namespace": "__unbound__"
@@ -81,6 +85,56 @@
                 },
                 "name": {
                   "field": "name"
+                }
+              }
+            }
+          },
+          "OauthAccessToken": {
+            "fields": {
+              "clientId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "mongo/string@1",
+                  "kind": "scalar"
+                }
+              },
+              "expiresAt": {
+                "nullable": false,
+                "type": {
+                  "codecId": "mongo/date@1",
+                  "kind": "scalar"
+                }
+              },
+              "id": {
+                "nullable": false,
+                "type": {
+                  "codecId": "mongo/string@1",
+                  "kind": "scalar"
+                }
+              },
+              "userId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "mongo/objectId@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {},
+            "storage": {
+              "collection": "oauthaccesstokens",
+              "fields": {
+                "clientId": {
+                  "field": "clientId"
+                },
+                "expiresAt": {
+                  "field": "expiresAt"
+                },
+                "id": {
+                  "field": "_id"
+                },
+                "userId": {
+                  "field": "userId"
                 }
               }
             }
@@ -814,6 +868,51 @@
                     "_id",
                     "appliedOn",
                     "name"
+                  ]
+                },
+                "kind": "mongo-validator",
+                "validationAction": "error",
+                "validationLevel": "strict"
+              }
+            },
+            "oauthaccesstokens": {
+              "indexes": [
+                {
+                  "expireAfterSeconds": 0,
+                  "keys": [
+                    {
+                      "direction": 1,
+                      "field": "expiresAt"
+                    }
+                  ],
+                  "kind": "mongo-index",
+                  "name": "expiresAt_1"
+                }
+              ],
+              "kind": "mongo-collection",
+              "validator": {
+                "jsonSchema": {
+                  "additionalProperties": false,
+                  "bsonType": "object",
+                  "properties": {
+                    "_id": {
+                      "bsonType": "string"
+                    },
+                    "clientId": {
+                      "bsonType": "string"
+                    },
+                    "expiresAt": {
+                      "bsonType": "date"
+                    },
+                    "userId": {
+                      "bsonType": "objectId"
+                    }
+                  },
+                  "required": [
+                    "_id",
+                    "clientId",
+                    "expiresAt",
+                    "userId"
                   ]
                 },
                 "kind": "mongo-validator",
@@ -2585,7 +2684,7 @@
         "kind": "mongo-database"
       }
     },
-    "storageHash": "3858a508cc9aa42bf65f9f8d79c1b925d04aedbdbfd2dabdaff57c0e33788b5b"
+    "storageHash": "c0d89486f95131424437ac1f26e8056a3685288825c14e7567a02115716019af"
   },
   "capabilities": {},
   "extensions": {},

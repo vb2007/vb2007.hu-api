@@ -17,6 +17,7 @@ import {
 } from "../database/users";
 import { Settings, updateSettings as updateStoredSettings } from "../database/settings";
 import { deleteUserOauthCodes } from "../database/oauthCodes";
+import { deleteUserOauthAccessTokens } from "../database/oauthAccessTokens";
 import {
     findUploads,
     findUploadsByUser,
@@ -330,6 +331,7 @@ export const updateUserSuspension = async (
 
         await setUserSuspension(id, suspended);
         await deleteUserOauthCodes(id);
+        await deleteUserOauthAccessTokens(id);
 
         const [user, usage, defaults] = await Promise.all([
             getUserUploadQuota(id),

@@ -17,6 +17,8 @@ const codeChallengePattern: RegExp = /^[A-Za-z0-9_-]{43}$/;
 
 const codeVerifierPattern: RegExp = /^[A-Za-z0-9._~-]{43,128}$/;
 
+const bearerAccessTokenPattern: RegExp = /^(\S+) ([A-Za-z0-9_-]{43})$/;
+
 export const isParam = (value: unknown): value is string =>
     typeof value === "string" && value.length >= 1 && value.length <= OAUTH_PARAM_MAX_LENGTH;
 
@@ -60,6 +62,12 @@ export const authorizeRequestError = ({
 
 export const withQuery = (uri: string, params: Record<string, string>): string =>
     `${uri}${uri.includes("?") ? "&" : "?"}${new URLSearchParams(params)}`;
+
+export const accessTokenOf = (authorization: string): string | null => {
+    const [, scheme, token] = bearerAccessTokenPattern.exec(authorization) ?? [];
+
+    return scheme?.toLowerCase() === "bearer" ? token : null;
+};
 
 export const isCodeVerifier = (value: string): boolean => codeVerifierPattern.test(value);
 

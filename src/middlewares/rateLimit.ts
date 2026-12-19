@@ -272,6 +272,15 @@ export const limitTokenExchangeFailures: RateLimitRequestHandler = rateLimit({
     keyGenerator: byClient
 });
 
+export const limitAccessTokenFailures: RateLimitRequestHandler = rateLimit({
+    windowMs: FAILED_ATTEMPTS_WINDOW_MS,
+    limit: FAILED_ATTEMPTS_PER_IP,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: limitedMessage(Responses.tooManyFailedAttempts),
+    keyGenerator: byIp
+});
+
 export const limitInactiveIntrospections: RateLimitRequestHandler = rateLimit({
     windowMs: FAILED_ATTEMPTS_WINDOW_MS,
     limit: OAUTH_INACTIVE_INTROSPECTIONS_PER_CLIENT,
@@ -329,7 +338,8 @@ const namedLimiters: NamedLimiter[] = [
         name: "inactiveIntrospectionsPerClient",
         key: "clientId",
         limiter: limitInactiveIntrospections
-    }
+    },
+    { name: "accessTokenChecksPerIp", key: "ip", limiter: limitAccessTokenFailures }
 ];
 
 const limiterKeys = (
