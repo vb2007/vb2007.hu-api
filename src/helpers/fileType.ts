@@ -70,14 +70,11 @@ export const detectUploadType = async (
     const { fileTypeFromFile } = await import("file-type");
     const detected = await fileTypeFromFile(filePath);
 
-    if (!detected) {
+    if (!detected || (detected.ext === "mp3" && hasTextExtension(originalFileName))) {
         return detectTextType(filePath, originalFileName);
     }
 
-    if (
-        rejectedDetectedExtensions.includes(detected.ext) ||
-        (detected.ext === "mp3" && hasTextExtension(originalFileName))
-    ) {
+    if (rejectedDetectedExtensions.includes(detected.ext)) {
         return undefined;
     }
 
