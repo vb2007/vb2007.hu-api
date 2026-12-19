@@ -20,11 +20,16 @@ const textExtensions: string[] = [".txt", ".md", ".csv", ".json"];
 
 const rejectedDetectedExtensions: string[] = ["mp1", "mp2"];
 
+const textCheckedDetectedExtensions: string[] = ["mp3", "aac"];
+
 const findByMimeType = (mimeType: string): AllowedUploadType | undefined =>
     ALLOWED_UPLOAD_TYPES.find((type) => type.mimeType === mimeType);
 
 const findByExtension = (extension: string): AllowedUploadType | undefined =>
     ALLOWED_UPLOAD_TYPES.find((type) => type.extension === extension);
+
+const hasTextExtension = (originalFileName: string): boolean =>
+    textExtensions.includes(path.extname(originalFileName).toLowerCase());
 
 const isValidJson = (content: Buffer): boolean => {
     try {
@@ -67,7 +72,10 @@ export const detectUploadType = async (
     const { fileTypeFromFile } = await import("file-type");
     const detected = await fileTypeFromFile(filePath);
 
-    if (!detected) {
+    if (
+        !detected ||
+        (textCheckedDetectedExtensions.includes(detected.ext) && hasTextExtension(originalFileName))
+    ) {
         return detectTextType(filePath, originalFileName);
     }
 
