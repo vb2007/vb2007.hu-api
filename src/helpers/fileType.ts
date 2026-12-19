@@ -52,7 +52,7 @@ const isUtf8WithoutNul = async (filePath: string): Promise<boolean> => {
         decoder.decode();
         return true;
     } catch (error) {
-        if (error instanceof TypeError) {
+        if ((error as NodeJS.ErrnoException).code === "ERR_ENCODING_INVALID_ENCODED_DATA") {
             return false;
         }
         throw error;
