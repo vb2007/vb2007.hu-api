@@ -414,7 +414,13 @@ No parameters.
     "shortUrls": 35,
     "uploads": { "total": 80, "public": 12, "private": 68, "storedBytes": 524288000 },
     "pendingRegistrations": 3,
-    "settings": { "defaultUploadQuotaBytes": 10737418240, "maxFileSizeBytes": 104857600 }
+    "settings": {
+        "defaultUploadQuotaBytes": 10737418240,
+        "maxFileSizeBytes": 104857600,
+        "hasCustomDefaultUploadQuota": false,
+        "hasCustomMaxFileSize": false,
+        "envDefaults": { "defaultUploadQuotaBytes": 10737418240, "maxFileSizeBytes": 104857600 }
+    }
 }
 ```
 
@@ -423,6 +429,8 @@ No parameters.
 - `pendingRegistrations` counts the sign-ups waiting for their e-mail code whose 24-hour registration hasn't expired yet, even if their 15-minute code has (a new one can still be sent).
 - `settings.defaultUploadQuotaBytes` is the quota of users without their own: the one set through [`PATCH /admin/settings`](#patch-adminsettings), or `UPLOAD_USER_QUOTA_MB` (`10240` MB when unset) while none is.
 - `settings.maxFileSizeBytes` is the largest file one upload takes for users without their own limit: the one set through [`PATCH /admin/settings`](#patch-adminsettings), or `UPLOAD_MAX_FILESIZE` (`100` MB when unset) while none is.
+- `settings.hasCustomDefaultUploadQuota` and `settings.hasCustomMaxFileSize` say whether each is stored through [`PATCH /admin/settings`](#patch-adminsettings), and turn `false` once it's reset with `null`.
+- `settings.envDefaults` holds `UPLOAD_USER_QUOTA_MB` and `UPLOAD_MAX_FILESIZE` in bytes, the values a reset with `null` goes back to.
 
 ## `PATCH /admin/settings`
 
@@ -434,10 +442,19 @@ JSON body with one or both fields (unknown fields are ignored, a field left out 
 | `maxFileSizeBytes` | The default file size limit, for users without their own: integer from `1` up to `9007199254740991` (`Number.MAX_SAFE_INTEGER`) bytes, or `null` to go back to `UPLOAD_MAX_FILESIZE` |
 
 ```json
-{ "message": "Settings updated successfully.", "settings": { "defaultUploadQuotaBytes": 21474836480, "maxFileSizeBytes": 524288000 } }
+{
+    "message": "Settings updated successfully.",
+    "settings": {
+        "defaultUploadQuotaBytes": 21474836480,
+        "maxFileSizeBytes": 524288000,
+        "hasCustomDefaultUploadQuota": true,
+        "hasCustomMaxFileSize": true,
+        "envDefaults": { "defaultUploadQuotaBytes": 10737418240, "maxFileSizeBytes": 104857600 }
+    }
+}
 ```
 
-`settings` holds the values now in effect, like [`GET /admin/stats`](#get-adminstats). Both are stored in the `settings` collection and read on every use, so they apply at once: the default quota to every user without their own quota, the default file size limit to every upload that starts afterwards from a user without their own limit (its `413` messages give the new limit), to their `GET /uploads/usage` and to the admin user answers. A default below a user's usage is accepted: their files stay, but every new upload answers `413` (or `409` first while the account is at the 10000-upload cap, `UPLOADS_PER_ACCOUNT` in `src/constants/limits.ts`).
+`settings` holds the values now in effect, whether each is stored and the environment defaults, like [`GET /admin/stats`](#get-adminstats). Both are stored in the `settings` collection and read on every use, so they apply at once: the default quota to every user without their own quota, the default file size limit to every upload that starts afterwards from a user without their own limit (its `413` messages give the new limit), to their `GET /uploads/usage` and to the admin user answers. A default below a user's usage is accepted: their files stay, but every new upload answers `413` (or `409` first while the account is at the 10000-upload cap, `UPLOADS_PER_ACCOUNT` in `src/constants/limits.ts`).
 
 | Status | `error` | When |
 | --- | --- | --- |

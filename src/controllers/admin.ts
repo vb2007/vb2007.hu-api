@@ -76,7 +76,7 @@ import {
     toShortUrlListOptions,
     toShortUrlPagination
 } from "../helpers/shortUrls";
-import { calculateUploadUsage, getUploadDefaults } from "../helpers/uploadQuota";
+import { calculateUploadUsage, getAdminSettings, getUploadDefaults } from "../helpers/uploadQuota";
 import { removeUserContent } from "../helpers/userContent";
 import { isUsernameTaken, usernameFormatError } from "../helpers/username";
 import { clearRateLimits } from "../middlewares/rateLimit";
@@ -624,7 +624,7 @@ export const getStats = async (
                 countShortUrls(),
                 getUploadTotalsByVisibility(),
                 countPendingRegistrations(),
-                getUploadDefaults()
+                getAdminSettings()
             ]);
 
         return res.status(200).json({
@@ -670,7 +670,7 @@ export const updateSettings = async (
 
         return res.status(200).json({
             message: Responses.Admin.settingsUpdatedSuccess,
-            settings: await getUploadDefaults()
+            settings: await getAdminSettings()
         });
     } catch (error) {
         return next(error);

@@ -109,7 +109,13 @@ const exampleUpload = {
     uploadedOn: "2026-01-15T10:05:00.000Z",
     updatedOn: "2026-01-15T10:05:00.000Z"
 };
-const exampleSettings = { defaultUploadQuotaBytes: 10737418240, maxFileSizeBytes: 104857600 };
+const exampleSettings = {
+    defaultUploadQuotaBytes: 10737418240,
+    maxFileSizeBytes: 104857600,
+    hasCustomDefaultUploadQuota: false,
+    hasCustomMaxFileSize: false,
+    envDefaults: { defaultUploadQuotaBytes: 10737418240, maxFileSizeBytes: 104857600 }
+};
 const examplePagination = (sortBy: string) => ({
     limit: 20,
     page: 1,
@@ -482,19 +488,53 @@ export const components: DocsModule["components"] = {
         },
         AdminSettings: {
             type: "object",
-            required: ["defaultUploadQuotaBytes", "maxFileSizeBytes"],
+            required: [
+                "defaultUploadQuotaBytes",
+                "maxFileSizeBytes",
+                "hasCustomDefaultUploadQuota",
+                "hasCustomMaxFileSize",
+                "envDefaults"
+            ],
             properties: {
                 defaultUploadQuotaBytes: {
                     type: "integer",
                     minimum: 0,
                     description:
-                        "The quota of users without their own: the one set through `PATCH /admin/settings`, or `UPLOAD_USER_QUOTA_MB` while none is."
+                        "The quota of users without their own: the one set through `PATCH /admin/settings` when `hasCustomDefaultUploadQuota` is `true`, otherwise `envDefaults.defaultUploadQuotaBytes`."
                 },
                 maxFileSizeBytes: {
                     type: "integer",
                     minimum: 1,
                     description:
-                        "The largest file one upload takes for users without their own limit: the one set through `PATCH /admin/settings`, or `UPLOAD_MAX_FILESIZE` while none is."
+                        "The largest file one upload takes for users without their own limit: the one set through `PATCH /admin/settings` when `hasCustomMaxFileSize` is `true`, otherwise `envDefaults.maxFileSizeBytes`."
+                },
+                hasCustomDefaultUploadQuota: {
+                    type: "boolean",
+                    description:
+                        "Whether a default quota is stored through `PATCH /admin/settings`. `false` once it's reset with `null`."
+                },
+                hasCustomMaxFileSize: {
+                    type: "boolean",
+                    description:
+                        "Whether a default file size limit is stored through `PATCH /admin/settings`. `false` once it's reset with `null`."
+                },
+                envDefaults: {
+                    type: "object",
+                    description:
+                        "The values a reset with `null` goes back to, from the environment variables.",
+                    required: ["defaultUploadQuotaBytes", "maxFileSizeBytes"],
+                    properties: {
+                        defaultUploadQuotaBytes: {
+                            type: "integer",
+                            minimum: 0,
+                            description: "`UPLOAD_USER_QUOTA_MB` in bytes (10240 MB when unset)."
+                        },
+                        maxFileSizeBytes: {
+                            type: "integer",
+                            minimum: 1,
+                            description: "`UPLOAD_MAX_FILESIZE` in bytes (100 MB when unset)."
+                        }
+                    }
                 }
             },
             example: exampleSettings
@@ -1209,7 +1249,7 @@ export const paths: DocsModule["paths"] = {
             ),
             responses: {
                 "200": json(
-                    "The settings are changed. `settings` holds the values now in effect, like `GET /admin/stats`.",
+                    "The settings are changed. `settings` holds the values now in effect, whether each is stored and the environment defaults, like `GET /admin/stats`.",
                     {
                         type: "object",
                         required: ["message", "settings"],
@@ -1222,7 +1262,10 @@ export const paths: DocsModule["paths"] = {
                         message: Responses.Admin.settingsUpdatedSuccess,
                         settings: {
                             defaultUploadQuotaBytes: 21474836480,
-                            maxFileSizeBytes: 524288000
+                            maxFileSizeBytes: 524288000,
+                            hasCustomDefaultUploadQuota: true,
+                            hasCustomMaxFileSize: true,
+                            envDefaults: exampleSettings.envDefaults
                         }
                     }
                 ),
