@@ -6,6 +6,10 @@ import { withControl } from "../prisma/control";
 import { Migration } from "../migrations";
 import { runMigrations } from "../migrations/runner";
 import { ensureIndexes, indexCommands } from "../migrations/009-ensure-indexes";
+import { importOauthClients } from "../migrations/014-oauth-clients";
+import { saveOauthClient } from "../database/oauthClients";
+import { hashClientSecret } from "../helpers/oauthClients";
+import { randomHex } from "./helpers/testUsers";
 
 const runName = (name: string): string => `test-${TestData.runId}-${name}`;
 
@@ -251,6 +255,76 @@ describe("Migrations Tests", (): void => {
             expect(
                 (await indexesOf("users")).find(({ name }) => name === "email_1")
             ).not.toHaveProperty("unique");
+        });
+    });
+
+    describe("014-oauth-clients", (): void => {
+        const storedId: string = `test-${TestData.runId}-${randomHex(4)}`;
+        const newId: string = `test-${TestData.runId}-${randomHex(4)}`;
+        const storedAt: Date = new Date("2026-01-01T00:00:00.000Z");
+        const envClient = (id: string) => ({
+            id,
+            name: "Env app",
+            secretHash: hashClientSecret(id),
+            redirectUris: ["https://app.example/cb"],
+            scopes: ["submit"]
+        });
+        const storedClient = (id: string) => db.orm.oauthclients.where({ id }).first();
+
+        beforeAll(async (): Promise<void> => {
+            await saveOauthClient({
+                ...envClient(storedId),
+                name: "Stored app",
+                secretHash: hashClientSecret("stored"),
+                accountStatus: true,
+                createdAt: storedAt,
+                updatedAt: storedAt
+            });
+        });
+
+        afterAll(async (): Promise<void> => {
+            await db.orm.oauthclients
+                .where(MongoFieldFilter.in("id", [storedId, newId]))
+                .deleteAndCount();
+        });
+
+        it("should store the env clients unchanged and skip ids already stored", async (): Promise<void> => {
+            await importOauthClients(JSON.stringify([envClient(storedId), envClient(newId)]));
+
+            expect(await storedClient(newId)).toEqual({
+                ...envClient(newId),
+                accountStatus: false,
+                createdAt: expect.any(Date),
+                updatedAt: expect.any(Date)
+            });
+            expect(await storedClient(storedId)).toMatchObject({
+                name: "Stored app",
+                secretHash: hashClientSecret("stored"),
+                accountStatus: true,
+                updatedAt: storedAt
+            });
+        });
+
+        it("should change nothing on a second run", async (): Promise<void> => {
+            await importOauthClients(JSON.stringify([envClient(newId)]));
+            const before = await storedClient(newId);
+
+            await importOauthClients(JSON.stringify([{ ...envClient(newId), name: "Renamed" }]));
+
+            expect(await storedClient(newId)).toEqual(before);
+        });
+
+        it("should store nothing from an invalid list", async (): Promise<void> => {
+            const invalidId: string = `test-${TestData.runId}-${randomHex(4)}`;
+
+            await expect(
+                importOauthClients(JSON.stringify([{ ...envClient(invalidId), secret: "x" }]))
+            ).rejects.toThrow("OAUTH_CLIENTS[0]");
+            expect(await storedClient(invalidId)).toBeNull();
+        });
+
+        it("should store nothing without OAUTH_CLIENTS", async (): Promise<void> => {
+            await expect(importOauthClients("")).resolves.toBeUndefined();
         });
     });
 });
