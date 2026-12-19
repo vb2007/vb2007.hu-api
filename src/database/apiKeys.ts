@@ -3,9 +3,10 @@ import {
     MongoFieldFilter,
     MongoFilterExpr
 } from "@prisma/orm-mongo/query-ast/execution";
-import type { MongoValue } from "@prisma/orm-mongo/value";
+import { MongoParamRef, type MongoValue } from "@prisma/orm-mongo/value";
 
-import { allOf, idIs } from "../helpers/prisma";
+import { db } from "../prisma/db";
+import { allOf, idIs, runQuery } from "../helpers/prisma";
 import { User, findAndUpdateUser, findUser, updateUser, userExists } from "./users";
 
 export interface ApiKey {
@@ -86,4 +87,20 @@ export const recordApiKeyUse = (id: string, hash: string, usedAt: Date, usedSinc
             })
         ),
         (f) => [f.rawPath("authentication.apiKeys.$.lastUsedAt").set(usedAt)]
+    );
+
+export const removeScopesFromApiKeys = (scopes: RegExp) =>
+    runQuery(
+        db.query
+            .from("users")
+            .match(
+                MongoFieldFilter.of(
+                    "authentication.apiKeys.scopes",
+                    "$regex",
+                    MongoParamRef.of(scopes)
+                )
+            )
+            .updateMany((f) => [
+                f.rawPath("authentication.apiKeys.$[].scopes").pull({ $regex: scopes.source })
+            ])
     );

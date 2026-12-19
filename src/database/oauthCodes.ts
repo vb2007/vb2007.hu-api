@@ -30,3 +30,6 @@ export const claimOauthCode = (hash: string) =>
 
 export const deleteUserOauthCodes = (userId: string) =>
     db.orm.oauthcodes.where({ userId }).deleteAndCount();
+
+export const deleteClientOauthCodes = (clientId: string) =>
+    db.orm.oauthcodes.where({ clientId }).deleteAndCount();

@@ -417,6 +417,31 @@ export class Responses {
             "New recovery codes made, and the earlier ones no longer work: store these somewhere safe, they aren't shown again.";
     };
 
+    static readonly OAuthClients = class {
+        static unknownField(field: string, fields: string[]): string {
+            return `Unknown field ${field}: send only ${fields.join(", ")}.`;
+        }
+        static readonly invalidId: string =
+            "id must be 1-64 lowercase letters, digits or hyphens, starting with a letter or digit.";
+        static reservedId(id: string): string {
+            return `id ${id} is taken by the API key scopes.`;
+        }
+        static readonly invalidName: string = "name must be a non-empty string.";
+        static readonly invalidSecretHash: string =
+            "secretHash must be the client secret's SHA-256 as 64 lowercase hex digits.";
+        static readonly invalidRedirectUris: string =
+            "redirectUris must be a list of https URLs, or http ones on localhost, 127.0.0.1 or [::1], without a fragment.";
+        static readonly invalidScopes: string =
+            "scopes must be a list of distinct names of 1-64 lowercase letters, digits or hyphens each, starting with a letter or digit.";
+        static readonly invalidAccountStatus: string = "accountStatus must be true or false.";
+        static readonly noChanges: string =
+            "Nothing to update: send name, redirectUris, scopes or accountStatus.";
+        static readonly idTaken: string = "An OAuth client with this id already exists.";
+        static readonly envClient: string =
+            "This client comes from OAUTH_CLIENTS and can't be changed here: edit the variable and restart the API.";
+        static readonly deletedSuccess: string = "OAuth client deleted successfully.";
+    };
+
     static readonly OAuth = class {
         static readonly invalidClient: string =
             "The client credentials are missing or wrong: send them as Authorization: Basic base64(client_id:client_secret).";
