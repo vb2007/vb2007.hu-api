@@ -1374,6 +1374,11 @@ describe("User Uploads API Tests", (): void => {
             await expectUnsupported(latin1, "notes.txt", "text/plain");
         });
 
+        it("should reject a Latin-1 .txt file instead of storing it as .aac", async (): Promise<void> => {
+            const latin1: Buffer = Buffer.from("\u00ff\u00f1 caf\u00e9\n", "latin1");
+            await expectUnsupported(latin1, "notes.txt", "text/plain");
+        });
+
         it("should store a UTF-8 .txt file starting with ID3 as text", async (): Promise<void> => {
             await expectStored(Buffer.from("ID3 tag notes\n"), "notes.txt", "text/plain", ".txt");
         });
