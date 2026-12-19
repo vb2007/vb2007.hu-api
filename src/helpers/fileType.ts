@@ -1,6 +1,5 @@
 import fs from "fs";
 import path from "path";
-import { isUtf8 } from "buffer";
 
 import { ALLOWED_UPLOAD_TYPES, AllowedUploadType } from "../constants/uploads";
 import { UPLOAD_JSON_VALIDATION_MAX_BYTES } from "../constants/limits";
@@ -40,8 +39,29 @@ const isValidJson = (content: Buffer): boolean => {
     }
 };
 
-const isValidText = (content: Buffer, extension: string): boolean =>
-    !content.includes(0) && isUtf8(content) && (extension !== ".json" || isValidJson(content));
+const isUtf8WithoutNul = async (filePath: string): Promise<boolean> => {
+    const decoder: TextDecoder = new TextDecoder("utf-8", { fatal: true });
+
+    try {
+        for await (const chunk of fs.createReadStream(filePath)) {
+            if (chunk.includes(0)) {
+                return false;
+            }
+            decoder.decode(chunk, { stream: true });
+        }
+        decoder.decode();
+        return true;
+    } catch (error) {
+        if (error instanceof TypeError) {
+            return false;
+        }
+        throw error;
+    }
+};
+
+const isValidText = async (filePath: string, extension: string): Promise<boolean> =>
+    (await isUtf8WithoutNul(filePath)) &&
+    (extension !== ".json" || isValidJson(await fs.promises.readFile(filePath)));
 
 const isOverJsonValidationLimit = async (filePath: string, extension: string): Promise<boolean> =>
     extension === ".json" &&
@@ -60,9 +80,7 @@ const detectTextType = async (
         return undefined;
     }
 
-    const content: Buffer = await fs.promises.readFile(filePath);
-
-    return isValidText(content, extension) ? findByExtension(extension) : undefined;
+    return (await isValidText(filePath, extension)) ? findByExtension(extension) : undefined;
 };
 
 export const detectUploadType = async (
