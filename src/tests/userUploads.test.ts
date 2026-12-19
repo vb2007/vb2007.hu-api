@@ -1383,6 +1383,32 @@ describe("User Uploads API Tests", (): void => {
             await expectStored(Buffer.from("ID3 tag notes\n"), "notes.txt", "text/plain", ".txt");
         });
 
+        it.each([
+            ["BMW service log\n", "notes.txt", "text/plain", ".txt"],
+            ["GIF89a was a good year\n", "notes.txt", "text/plain", ".txt"],
+            ["%PDF export notes\n", "notes.md", "text/markdown", ".md"],
+            ["fLaC encoder notes\n", "notes.csv", "text/csv", ".csv"],
+            ["PK\u0003\u0004 zip header notes\n", "notes.txt", "text/plain", ".txt"]
+        ])(
+            "should store UTF-8 text starting %j as %s",
+            async (
+                text: string,
+                fileName: string,
+                mimeType: string,
+                extension: string
+            ): Promise<void> => {
+                await expectStored(Buffer.from(text), fileName, mimeType, extension);
+            }
+        );
+
+        it("should reject an MPEG Layer III file named .txt", async (): Promise<void> => {
+            const frame: Buffer = Buffer.concat([
+                Buffer.from([0xff, 0xfb, 0x90, 0x00]),
+                Buffer.alloc(413)
+            ]);
+            await expectUnsupported(Buffer.concat([frame, frame]), "song.txt", "text/plain");
+        });
+
         it("should reject a .txt file with NUL bytes", async (): Promise<void> => {
             await expectUnsupported(Buffer.from("hi\u0000there"), "notes.txt", "text/plain");
         });
