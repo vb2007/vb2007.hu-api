@@ -26,6 +26,9 @@ const findByMimeType = (mimeType: string): AllowedUploadType | undefined =>
 const findByExtension = (extension: string): AllowedUploadType | undefined =>
     ALLOWED_UPLOAD_TYPES.find((type) => type.extension === extension);
 
+const hasTextExtension = (originalFileName: string): boolean =>
+    textExtensions.includes(path.extname(originalFileName).toLowerCase());
+
 const isValidJson = (content: Buffer): boolean => {
     try {
         JSON.parse(new TextDecoder().decode(content));
@@ -71,7 +74,10 @@ export const detectUploadType = async (
         return detectTextType(filePath, originalFileName);
     }
 
-    if (rejectedDetectedExtensions.includes(detected.ext)) {
+    if (
+        rejectedDetectedExtensions.includes(detected.ext) ||
+        (detected.ext === "mp3" && hasTextExtension(originalFileName))
+    ) {
         return undefined;
     }
 
